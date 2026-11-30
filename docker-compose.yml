@@ -1,0 +1,43 @@
+# Local or single-host deployment: `docker compose up --build`, then open http://localhost:8080
+# Configuration comes from backend/.env (copy backend/.env.example). Data persists in the applyflow-data volume.
+services:
+  backend:
+    build: ./backend
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-sqlite:////data/applyflow.db}
+      STORAGE_DIR: /data/storage
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8080}
+    volumes:
+      - applyflow-data:/data
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    environment:
+      BACKEND_URL: http://backend:8000
+    ports:
+      - "${APPLYFLOW_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Optional PostgreSQL: `docker compose --profile postgres up --build` with
+  # DATABASE_URL=postgresql://applyflow:applyflow@postgres:5432/applyflow
+  postgres:
+    image: postgres:17-alpine
+    profiles: ["postgres"]
+    environment:
+      POSTGRES_USER: applyflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-applyflow}
+      POSTGRES_DB: applyflow
+    volumes:
+      - applyflow-pg:/var/lib/postgresql/data
+    restart: unless-stopped
+
+volumes:
+  applyflow-data:
+  applyflow-pg:

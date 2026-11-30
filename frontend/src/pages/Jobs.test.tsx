@@ -1,0 +1,59 @@
+import { screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import JobsPage, { EMPTY_FILTERS, filtersToQuery } from '@/pages/Jobs'
+import { baseRoutes } from '@/test/fixtures'
+import { makeJob, mockApi, page, renderWithProviders } from '@/test/utils'
+
+afterEach(() => vi.unstubAllGlobals())
+
+const jobRequests = (calls: { method: string; url: URL }[]) => calls.filter((c) => c.method === 'GET' && c.url.pathname === '/api/v1/jobs')
+
+describe('filtersToQuery', () => {
+  it('drops empty filters and splits skills', () => {
+    expect(filtersToQuery(EMPTY_FILTERS)).toEqual(expect.objectContaining({ q: undefined, remote_type: undefined, sort: 'newest' }))
+    const q = filtersToQuery({ ...EMPTY_FILTERS, skills: 'Python, Django', remote_type: ['remote'], source_id: 's1' })
+    expect(q.skills).toEqual(['Python', 'Django'])
+    expect(q.remote_type).toEqual(['remote'])
+    expect(q.source_id).toEqual(['s1'])
+  })
+})
+
+describe('Job Discovery page', () => {
+  it('renders job cards from the API', async () => {
+    mockApi({ ...baseRoutes, '/jobs': page([makeJob(), makeJob({ id: 'job-2', title: 'FastAPI Backend Intern' })]) })
+    renderWithProviders(<JobsPage />, { route: '/jobs' })
+    expect(await screen.findAllByTestId('job-card')).toHaveLength(2)
+    expect(screen.getByText('FastAPI Backend Intern')).toBeInTheDocument()
+  })
+
+  it('sends the search text and filters to the API', async () => {
+    const { calls } = mockApi({ ...baseRoutes, '/jobs': page([makeJob()]) })
+    renderWithProviders(<JobsPage />, { route: '/jobs' })
+    await screen.findByTestId('job-card')
+
+    await userEvent.type(screen.getByLabelText('Search jobs'), 'FastAPI')
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }))
+    await waitFor(() => expect(jobRequests(calls).at(-1)?.url.searchParams.get('q')).toBe('FastAPI'))
+
+    const arrangement = screen.getByRole('group', { name: 'Work arrangement' })
+    const remote = Array.from(arrangement.querySelectorAll('button')).find((b) => b.textContent === 'Remote')!
+    await userEvent.click(remote)
+    expect(remote).toHaveAttribute('aria-pressed', 'true')
+    await waitFor(() => expect(jobRequests(calls).at(-1)?.url.searchParams.getAll('remote_type')).toEqual(['remote']))
+
+    await userEvent.selectOptions(screen.getByLabelText('Sort by'), 'score')
+    await waitFor(() => {
+      const last = jobRequests(calls).at(-1)!.url.searchParams
+      expect(last.get('sort')).toBe('score')
+      expect(last.get('q')).toBe('FastAPI')
+    })
+  })
+
+  it('shows an empty state when nothing matches', async () => {
+    mockApi(baseRoutes)
+    renderWithProviders(<JobsPage />, { route: '/jobs' })
+    expect(await screen.findByText("No jobs match these filters")).toBeInTheDocument()
+  })
+})
