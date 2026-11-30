@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+# Local data and secrets
+.env
+.env.*
+!.env.example
+*.db
+*.db-shm
+*.db-wal
+backend/storage/
+storage/
+backups/
+# Node
+node_modules/
+frontend/dist/
+frontend/coverage/
+*.log
+.DS_Store
+frontend/e2e/screenshots/

@@ -1,0 +1,126 @@
+"""Centralized, environment-based configuration.
+
+All values come from environment variables (or a local ``.env`` file). Nothing
+secret is hardcoded; ``AI_API_KEY`` and ``SMTP_PASSWORD`` are held as
+``SecretStr`` so they never appear in logs or reprs.
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic import SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    APP_NAME: str = "ApplyFlow"
+    APP_ENV: Literal["development", "test", "production"] = "development"
+    LOG_LEVEL: str = "INFO"
+    LOG_JSON: bool = True
+
+    DATABASE_URL: str = "sqlite:///./applyflow.db"
+    AUTO_MIGRATE: bool = True
+
+    # AI provider: mock (default, offline), groq, openai (any OpenAI-compatible endpoint), none
+    AI_PROVIDER: Literal["mock", "groq", "openai", "none"] = "mock"
+    AI_API_KEY: SecretStr = SecretStr("")
+    AI_MODEL: str = ""
+    AI_BASE_URL: str = ""
+    AI_TIMEOUT_SECONDS: float = 30.0
+    AI_MAX_TOKENS: int = 900
+
+    STORAGE_DIR: Path = Path("./storage")
+    MAX_RESUME_SIZE_MB: int = 10
+    MAX_REQUEST_SIZE_MB: int = 12
+
+    JOB_SYNC_INTERVAL_HOURS: float = 6
+    REMINDER_CHECK_INTERVAL_MINUTES: int = 15
+    SCHEDULER_ENABLED: bool = True
+    DEMO_MODE: bool = True
+
+    HTTP_TIMEOUT_SECONDS: float = 20.0
+    HTTP_MAX_RETRIES: int = 3
+    HTTP_USER_AGENT: str = "ApplyFlow/1.0 (personal job search assistant)"
+
+    ENABLE_BROWSER_AUTOMATION: bool = False
+    ENABLE_AUTO_SUBMISSION: bool = False
+    BROWSER_HEADLESS: bool = True
+    BROWSER_EXECUTABLE_PATH: str = ""
+    BROWSER_REVIEW_TIMEOUT_SECONDS: int = 600
+    AUTOMATION_ALLOWED_DOMAINS: str = "boards.greenhouse.io,job-boards.greenhouse.io,jobs.lever.co,jobs.ashbyhq.com"
+
+    FRONTEND_URL: str = "http://localhost:5173"
+    CORS_EXTRA_ORIGINS: str = ""
+    RATE_LIMIT_PER_MINUTE: int = 240
+
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: str = ""
+    SMTP_PASSWORD: SecretStr = SecretStr("")
+    SMTP_FROM: str = ""
+    NOTIFY_EMAIL_TO: str = ""
+
+    @field_validator("DATABASE_URL")
+    @classmethod
+    def _normalize_postgres(cls, v: str) -> str:
+        # Neon / Heroku style URLs use postgres:// ; SQLAlchemy needs a driver name.
+        if v.startswith("postgres://"):
+            v = "postgresql+psycopg://" + v[len("postgres://") :]
+        elif v.startswith("postgresql://"):
+            v = "postgresql+psycopg://" + v[len("postgresql://") :]
+        return v
+
+    @property
+    def is_sqlite(self) -> bool:
+        return self.DATABASE_URL.startswith("sqlite")
+
+    @property
+    def max_resume_bytes(self) -> int:
+        return self.MAX_RESUME_SIZE_MB * 1024 * 1024
+
+    @property
+    def cors_origins(self) -> list[str]:
+        origins = [self.FRONTEND_URL.rstrip("/")]
+        origins += [o.strip().rstrip("/") for o in self.CORS_EXTRA_ORIGINS.split(",") if o.strip()]
+        return origins
+
+    @property
+    def allowed_automation_domains(self) -> list[str]:
+        return [d.strip().lower() for d in self.AUTOMATION_ALLOWED_DOMAINS.split(",") if d.strip()]
+
+    @property
+    def resume_dir(self) -> Path:
+        return self.STORAGE_DIR / "resumes"
+
+    @property
+    def documents_dir(self) -> Path:
+        return self.STORAGE_DIR / "documents"
+
+    @property
+    def evidence_dir(self) -> Path:
+        return self.STORAGE_DIR / "evidence"
+
+    def ensure_storage(self) -> None:
+        for d in (self.resume_dir, self.documents_dir, self.evidence_dir):
+            d.mkdir(parents=True, exist_ok=True)
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+ScoringWeights = dict[str, float]
+DEFAULT_WEIGHTS: ScoringWeights = {"skills": 45.0, "title": 25.0, "location": 15.0, "experience": 15.0}
+DEFAULT_MATCH_THRESHOLD = 60.0
+SETTINGS_DEFAULTS: dict[str, object] = {
+    "match_weights": DEFAULT_WEIGHTS,
+    "match_threshold": DEFAULT_MATCH_THRESHOLD,
+    "automation_level": 1,
+    "auto_save_threshold": 70.0,
+}

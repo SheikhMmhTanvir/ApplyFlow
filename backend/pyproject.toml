@@ -1,0 +1,17 @@
+[project]
+name = "applyflow-backend"
+version = "1.0.0"
+description = "ApplyFlow: AI-assisted job discovery, matching, application preparation and tracking"
+requires-python = ">=3.12"
+
+[tool.ruff]
+line-length = 140
+target-version = "py312"
+extend-exclude = ["alembic/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "BLE", "S"]
+ignore = ["S101", "S105", "S311", "S603", "S607", "B008", "UP046", "UP047"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "E501"]

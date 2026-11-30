@@ -1,0 +1,260 @@
+erDiagram
+    candidate_profile {
+        string full_name
+        string email
+        string phone
+        string location
+        string linkedin_url
+        string github_url
+        string portfolio_url
+        text summary
+        string university
+        string degree
+        integer graduation_year
+        string cgpa
+        json education
+        json experience
+        json projects
+        json certifications
+        json preferred_job_titles
+        json preferred_locations
+        string remote_preference
+        integer min_salary
+        string salary_currency
+        json employment_types
+        string availability
+        uuid id PK
+        datetime created_at
+        datetime updated_at
+    }
+    job_sources {
+        string name UK
+        string source_type
+        json config
+        boolean enabled
+        float min_request_interval_seconds
+        datetime last_synced_at
+        string last_sync_status
+        uuid id PK
+        datetime created_at
+        datetime updated_at
+    }
+    notifications {
+        string kind
+        string title
+        text body
+        string link
+        datetime read_at
+        boolean emailed
+        string dedupe_key UK
+        uuid id PK
+        datetime created_at
+        datetime updated_at
+    }
+    saved_searches {
+        string name UK
+        json filters
+        uuid id PK
+        datetime created_at
+        datetime updated_at
+    }
+    settings {
+        string key PK
+        json value
+        datetime created_at
+        datetime updated_at
+    }
+    skills {
+        string name
+        string normalized_name
+        string category
+        uuid id PK
+        datetime created_at
+        datetime updated_at
+    }
+    candidate_skills {
+        uuid profile_id FK
+        uuid skill_id FK
+        string source
+        uuid id PK
+        datetime created_at
+        datetime updated_at
+    }
+    jobs {
+        uuid source_id FK
+        string external_id
+        string title
+        string company
+        string location
+        text description
+        integer salary_min
+        integer salary_max
+        string salary_currency
+        string salary_period
+        string employment_type
+        string experience_level
+        string remote_type
+        float required_years
+        datetime posted_at
+        datetime deadline
+        string apply_url
+        datetime first_discovered_at
+        datetime last_seen_at
+        string content_hash
+        string fingerprint
+        uuid duplicate_of_id FK
+        boolean is_active
+        json raw
+        uuid id PK
+        datetime created_at
+        datetime updated_at
+    }
+    resumes {
+        uuid profile_id FK
+        string label
+        string original_filename
+        string stored_filename UK
+        string file_type
+        integer size_bytes
+        string sha256
+        boolean is_default
+        text extracted_text
+        json parsed_data
+        string parse_status
+        text parse_error
+        datetime parsed_at
+        boolean corrected_by_user
+        uuid id PK
+        datetime created_at
+        datetime updated_at
+    }
+    sync_runs {
+        uuid source_id FK
+        string status
+        string trigger
+        datetime started_at
+        datetime finished_at
+        integer fetched_count
+        integer created_count
+        integer updated_count
+        integer unchanged_count
+        integer duplicate_count
+        integer error_count
+        integer pages_fetched
+        text error_message
+        uuid id PK
+        datetime created_at
+        datetime updated_at
+    }
+    applications {
+        uuid job_id FK,UK
+        uuid profile_id FK
+        uuid resume_id FK
+        string status
+        text notes
+        float match_score
+        datetime applied_at
+        datetime deadline
+        datetime next_follow_up_at
+        json interview_dates
+        string submission_method
+        boolean submission_confirmed
+        string submission_reference
+        integer board_position
+        uuid id PK
+        datetime created_at
+        datetime updated_at
+    }
+    job_matches {
+        uuid job_id FK
+        uuid profile_id FK
+        float overall_score
+        float skill_score
+        float title_score
+        float location_score
+        float experience_score
+        json weights
+        json details
+        text ai_explanation
+        boolean notified
+        uuid id PK
+        datetime created_at
+        datetime updated_at
+    }
+    job_skills {
+        uuid job_id FK
+        uuid skill_id FK
+        boolean is_required
+        uuid id PK
+    }
+    application_documents {
+        uuid application_id FK
+        uuid source_resume_id FK
+        string doc_type
+        integer version
+        string title
+        string tone
+        json content
+        string generated_by
+        string status
+        boolean edited_by_user
+        json warnings
+        uuid id PK
+        datetime created_at
+        datetime updated_at
+    }
+    application_events {
+        uuid application_id FK
+        string event_type
+        string from_status
+        string to_status
+        text message
+        json data
+        datetime created_at
+        uuid id PK
+    }
+    automation_runs {
+        string kind
+        string status
+        string trigger
+        uuid application_id FK
+        datetime started_at
+        datetime finished_at
+        json log
+        json result
+        text error_message
+        string evidence_path
+        uuid id PK
+        datetime created_at
+        datetime updated_at
+    }
+    reminders {
+        uuid application_id FK
+        string kind
+        datetime due_at
+        text message
+        string status
+        datetime notified_at
+        string dedupe_key UK
+        uuid id PK
+        datetime created_at
+        datetime updated_at
+    }
+    candidate_profile ||--}o candidate_skills : "profile_id"
+    skills ||--}o candidate_skills : "skill_id"
+    job_sources ||--}o jobs : "source_id"
+    jobs |o--}o jobs : "duplicate_of_id"
+    candidate_profile ||--}o resumes : "profile_id"
+    job_sources ||--}o sync_runs : "source_id"
+    jobs ||--|o applications : "job_id"
+    candidate_profile ||--}o applications : "profile_id"
+    resumes |o--}o applications : "resume_id"
+    jobs ||--}o job_matches : "job_id"
+    candidate_profile ||--}o job_matches : "profile_id"
+    jobs ||--}o job_skills : "job_id"
+    skills ||--}o job_skills : "skill_id"
+    applications ||--}o application_documents : "application_id"
+    resumes |o--}o application_documents : "source_resume_id"
+    applications ||--}o application_events : "application_id"
+    applications |o--}o automation_runs : "application_id"
+    applications |o--}o reminders : "application_id"
