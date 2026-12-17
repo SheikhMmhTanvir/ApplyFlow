@@ -60,6 +60,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
         scheduler = create_scheduler()
         scheduler.start()
+    if s.APP_ENV != "production" and not s.frontend_is_local:
+        logger.warning(
+            "APP_ENV is not 'production' but FRONTEND_URL is public: set APP_ENV=production for a public deployment",
+            extra={"frontend_url": s.FRONTEND_URL},
+        )
     logger.info("ApplyFlow started", extra={"env": s.APP_ENV, "ai_provider": s.AI_PROVIDER, "scheduler": s.SCHEDULER_ENABLED})
     app.state.ready = True
     try:
@@ -77,7 +82,7 @@ def create_app() -> FastAPI:
         version="1.0.0",
         description="AI-assisted job discovery, matching, application preparation and tracking.",
         lifespan=lifespan,
-        docs_url="/docs" if s.APP_ENV != "production" else None,
+        docs_url="/docs" if s.dev_conveniences else None,
         redoc_url=None,
     )
     app.state.ready = False

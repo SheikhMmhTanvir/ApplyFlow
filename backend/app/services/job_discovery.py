@@ -297,7 +297,10 @@ def _finish_run(
             "errors": messages,
             "matched": matched,
         }
-        logger.info("Sync finished", extra={k: v for k, v in summary.items() if k != "errors"})
+        # "created" (and a few other names) are reserved LogRecord attributes: passing them in
+        # `extra` raises KeyError and used to crash every sync once INFO logging was on.
+        log_fields = {("jobs_" + k if k in {"created", "updated", "unchanged"} else k): v for k, v in summary.items() if k != "errors"}
+        logger.info("Sync finished", extra=log_fields)
         return summary
 
 

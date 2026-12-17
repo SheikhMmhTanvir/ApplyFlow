@@ -130,6 +130,47 @@ def test_auth_rate_limit(monkeypatch, anon_client: TestClient) -> None:  # type:
     limiter.hits.clear()
 
 
+def test_auth_rate_limit_ignores_spoofed_forwarded_for(monkeypatch, anon_client: TestClient) -> None:  # type: ignore[no-untyped-def]
+    # nginx/Render append the real address last; a client-chosen first entry must not open a new bucket.
+    from app.api.routes.auth import limiter
+
+    monkeypatch.setenv("AUTH_RATE_LIMIT_PER_MINUTE", "3")
+    get_settings.cache_clear()
+    limiter.hits.clear()
+    body = {"email": "a@b.co", "password": "x" * 8}
+    codes = [
+        anon_client.post("/api/v1/auth/login", json=body, headers={"X-Forwarded-For": f"10.0.0.{i}, 203.0.113.9"}).status_code
+        for i in range(5)
+    ]
+    assert codes[:3] == [401, 401, 401] and codes[3:] == [429, 429]
+    # A different real client (last entry) still gets its own allowance.
+    other = anon_client.post("/api/v1/auth/login", json=body, headers={"X-Forwarded-For": "203.0.113.10"})
+    assert other.status_code == 401
+    limiter.hits.clear()
+
+
+def test_client_ip_respects_proxy_hops(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from starlette.requests import Request
+
+    from app.core.client_ip import client_ip
+
+    def req(xff: str | None) -> Request:
+        headers = [(b"x-forwarded-for", xff.encode())] if xff is not None else []
+        return Request({"type": "http", "headers": headers, "client": ("198.51.100.1", 1234)})
+
+    get_settings.cache_clear()
+    assert client_ip(req("6.6.6.6, 203.0.113.9")) == "203.0.113.9"
+    assert client_ip(req(None)) == "198.51.100.1"
+    monkeypatch.setenv("TRUSTED_PROXY_HOPS", "2")
+    get_settings.cache_clear()
+    assert client_ip(req("6.6.6.6, 203.0.113.9, 76.76.21.1")) == "203.0.113.9"
+    assert client_ip(req("203.0.113.9")) == "203.0.113.9"
+    monkeypatch.setenv("TRUSTED_PROXY_HOPS", "0")
+    get_settings.cache_clear()
+    assert client_ip(req("6.6.6.6")) == "198.51.100.1"
+    get_settings.cache_clear()
+
+
 def test_delete_account_removes_everything(client: TestClient, synced, make_user, db) -> None:  # type: ignore[no-untyped-def]
     alice = make_user("alice@example.com")
     r = alice.post("/api/v1/resumes/upload", files={"file": ("cv.pdf", make_pdf(RESUME_TEXT), "application/pdf")})
@@ -289,3 +330,34 @@ def test_console_email_prints_usable_link_outside_production(capsys, monkeypatch
     monkeypatch.setattr(get_settings(), "APP_ENV", "production")
     assert send_email("dev@example.com", "Confirm", "Open http://localhost:8080/verify-email?token=abc123XYZ")
     assert "abc123XYZ" not in capsys.readouterr().out
+
+
+def test_dev_mode_on_a_public_url_gives_no_free_admin_or_docs(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    # A development .env reused on a public server must not make the first stranger an admin.
+    from app.main import create_app
+
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("FRONTEND_URL", "https://applyflow.example.com")
+    get_settings.cache_clear()
+    try:
+        with TestClient(create_app(), headers={"X-Requested-With": "XMLHttpRequest"}) as c:
+            r = c.post("/api/v1/auth/register", json={"email": "first@example.com", "password": PASSWORD, "accept_terms": True})
+            assert r.status_code == 201 and r.json()["user"]["is_admin"] is False
+            assert c.get("/docs").status_code == 404
+    finally:
+        get_settings.cache_clear()
+
+
+def test_dev_mode_on_localhost_keeps_first_user_admin(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from app.main import create_app
+
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("FRONTEND_URL", "http://localhost:8080")
+    get_settings.cache_clear()
+    try:
+        with TestClient(create_app(), headers={"X-Requested-With": "XMLHttpRequest"}) as c:
+            r = c.post("/api/v1/auth/register", json={"email": "first@example.com", "password": PASSWORD, "accept_terms": True})
+            assert r.json()["user"]["is_admin"] is True
+            assert c.get("/docs").status_code == 200
+    finally:
+        get_settings.cache_clear()

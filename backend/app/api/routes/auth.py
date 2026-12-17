@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from app.api.dependencies import CurrentPrincipal, SystemDb
+from app.core.client_ip import client_ip
 from app.core.config import get_settings
 from app.core.exceptions import RateLimitedError
 from app.core.tenancy import system_scope
@@ -81,7 +82,7 @@ class _AuthLimiter:
         limit = get_settings().AUTH_RATE_LIMIT_PER_MINUTE
         if limit <= 0:
             return
-        key = f"{bucket}:{request.client.host if request.client else 'unknown'}"
+        key = f"{bucket}:{client_ip(request)}"
         now = time.monotonic()
         window = self.hits[key]
         while window and now - window[0] > 60:

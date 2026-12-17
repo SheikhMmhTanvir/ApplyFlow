@@ -38,3 +38,16 @@ def test_profile_validation(client: TestClient) -> None:
         r = client.put("/api/v1/profile", json=bad)
         assert r.status_code == 422, bad
         assert r.json()["error"]["code"] == "validation_error"
+
+
+def test_saving_profile_scores_jobs_for_a_new_user(synced, make_user) -> None:  # type: ignore[no-untyped-def]
+    # Regression: users who signed up after the last sync saw "n/a" everywhere until they pressed "Re-score".
+    bob = make_user("bob-scores@example.com")
+    assert all(j["match"] is None for j in bob.get("/api/v1/jobs", params={"page_size": 100}).json()["items"])
+    assert bob.put("/api/v1/profile", json={"full_name": "Bob"}).status_code == 200
+    assert all(j["match"] is None for j in bob.get("/api/v1/jobs", params={"page_size": 100}).json()["items"])  # nothing to score with yet
+    assert bob.put("/api/v1/profile", json={"skills": ["Python", "SQL"]}).status_code == 200
+    jobs = bob.get("/api/v1/jobs", params={"page_size": 100}).json()["items"]
+    assert jobs and all(j["match"] is not None for j in jobs)
+    assert bob.get("/api/v1/matches").json()["total"] == len(jobs)
+    assert bob.get("/api/v1/notifications").json()["total"] == 0  # no burst of "new match" notifications

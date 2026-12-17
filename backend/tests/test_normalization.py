@@ -36,3 +36,17 @@ def test_html_and_skills() -> None:
 
 def test_fingerprint_normalizes() -> None:
     assert n.job_fingerprint("Acme Ltd.", "Backend  Engineer", "Dhaka") == n.job_fingerprint("ACME LTD", "backend engineer", "dhaka")
+
+
+def test_apply_url_keeps_only_http_links() -> None:
+    from app.integrations.base import build_normalized_job
+
+    def url(u: str) -> str:
+        return build_normalized_job(external_id="1", title="Dev", company="Acme", apply_url=u).apply_url
+
+    assert url("https://jobs.example.com/1") == "https://jobs.example.com/1"
+    assert url("  HTTP://jobs.example.com/2 ") == "HTTP://jobs.example.com/2"
+    assert url("javascript:alert(1)") == ""
+    assert url(" JavaScript:alert(1)") == ""
+    assert url("data:text/html,<script>alert(1)</script>") == ""
+    assert url("/relative/path") == ""

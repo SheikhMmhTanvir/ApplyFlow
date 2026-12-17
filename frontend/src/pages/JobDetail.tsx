@@ -7,7 +7,8 @@ import { RemoveApplicationButton } from '@/components/RemoveApplicationButton'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { ErrorState, LoadingState, Progress } from '@/components/ui/states'
+import { EmptyState, ErrorState, LoadingState, Progress } from '@/components/ui/states'
+import { ApiError } from '@/lib/api'
 import { useCreateApplication, useJob, useMatchJob } from '@/lib/queries'
 import type { Match } from '@/lib/types'
 import { canRemoveApplication, formatDate, formatSalary, label } from '@/lib/utils'
@@ -20,6 +21,21 @@ export default function JobDetailPage() {
   const [details, setDetails] = useState<Match | null>(null)
 
   if (job.isLoading) return <LoadingState rows={6} label="Loading job" />
+  if (job.error instanceof ApiError && (job.error.status === 404 || job.error.status === 422)) {
+    // A bad or outdated link: retrying cannot help.
+    return (
+      <EmptyState
+        pageTitle
+        title="Job not found"
+        description="This job does not exist or was removed from its job board."
+        action={
+          <Button asChild>
+            <Link to="/jobs">Back to Job Discovery</Link>
+          </Button>
+        }
+      />
+    )
+  }
   if (job.isError || !job.data) return <ErrorState error={job.error} onRetry={() => job.refetch()} />
   const j = job.data
   const m = j.match

@@ -35,7 +35,14 @@ export function formatSalary(job: Pick<Job, 'salary_min' | 'salary_max' | 'salar
   return `${job.salary_currency} ${range}${job.salary_period ? ` / ${job.salary_period}` : ''}`.trim()
 }
 
-export const label = (value: string) => value.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+// Names that plain title-casing gets wrong (job board brands and acronyms).
+const LABELS: Record<string, string> = {
+  smartrecruiters: 'SmartRecruiters',
+  rss: 'RSS',
+  json_api: 'JSON API',
+  ai: 'AI',
+}
+export const label = (value: string) => LABELS[value] ?? value.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
 
 /** Statuses before submission: only these can be unsaved / removed from the tracker. */
 export const PRE_SUBMISSION: ApplicationStatus[] = ['saved', 'interested', 'preparing', 'ready_to_apply']
