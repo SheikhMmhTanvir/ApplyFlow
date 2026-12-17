@@ -172,7 +172,7 @@ REST under `/api/v1`, with OpenAPI docs at `/docs`. Errors always look like `{"e
 | Jobs | `GET /jobs`, `GET /jobs/{id}`, `POST /jobs/sync`, `GET` `POST /jobs/sources`, `PATCH /jobs/sources/{id}`, `GET /jobs/sources/catalog`, `GET /jobs/sources/runs`, `GET` `POST /jobs/saved-searches`, `DELETE /jobs/saved-searches/{id}` |
 | Matching | `POST /jobs/{id}/match`, `GET /matches`, `GET /matches/{id}` |
 | Documents | `POST /applications/{id}/tailor-resume`, `/cover-letter`, `/prepare-answers`; `GET` `PATCH /documents/{id}`; `GET /documents/{id}/download?format=pdf\|docx\|txt` |
-| Applications | `POST` `GET /applications`, `GET` `PATCH /applications/{id}`, `POST /applications/{id}/prepare`, `/autofill`, `/submit` |
+| Applications | `POST` `GET /applications`, `GET` `PATCH` `DELETE /applications/{id}` (delete = unsave; refused once submitted), `POST /applications/{id}/prepare`, `/autofill`, `/submit` |
 | Automation | `GET /automation/runs`, `GET /automation/runs/{id}/evidence`, `POST /automation/discover`, `/match`, `/execute` |
 | Analytics | `GET /analytics/summary`, `/sources`, `/activity` |
 | Notifications | `GET /notifications`, `PATCH /notifications/{id}/read`, `POST /notifications/read-all`, `GET /notifications/reminders`, `POST /notifications/reminders/process` |

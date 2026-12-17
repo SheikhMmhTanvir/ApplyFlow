@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -34,5 +34,32 @@ describe('JobCard', () => {
     renderWithProviders(<JobCard job={makeJob({ application_id: 'a1', application_status: 'applied' })} />)
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
     expect(screen.getByText('Applied')).toBeInTheDocument()
+  })
+
+  it('unsaves a saved job only after confirmation', async () => {
+    const { calls } = mockApi({ 'DELETE /applications': () => new Response(null, { status: 204 }) })
+    renderWithProviders(<JobCard job={makeJob({ application_id: 'a1', application_status: 'saved' })} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Unsave' }))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(within(dialog).getByText('Unsave this job?')).toBeInTheDocument()
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false) // nothing happens before confirming
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Unsave' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.url.pathname === '/api/v1/applications/a1')).toBe(true))
+    expect(await screen.findByText('Removed from your application tracker')).toBeInTheDocument()
+  })
+
+  it('cancelling the confirmation keeps the job saved', async () => {
+    const { calls } = mockApi({})
+    renderWithProviders(<JobCard job={makeJob({ application_id: 'a1', application_status: 'saved' })} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Unsave' }))
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
+  })
+
+  it('does not offer Unsave for a submitted application', () => {
+    mockApi({})
+    renderWithProviders(<JobCard job={makeJob({ application_id: 'a1', application_status: 'applied' })} />)
+    expect(screen.queryByRole('button', { name: 'Unsave' })).not.toBeInTheDocument()
   })
 })

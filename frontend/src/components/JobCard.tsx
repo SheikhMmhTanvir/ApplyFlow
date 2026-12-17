@@ -2,11 +2,12 @@ import { Bookmark, Building2, CalendarClock, ExternalLink, MapPin } from 'lucide
 import { Link } from 'react-router-dom'
 
 import { ScoreBadge, StatusBadge } from '@/components/common'
+import { RemoveApplicationButton } from '@/components/RemoveApplicationButton'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useCreateApplication } from '@/lib/queries'
 import type { Job } from '@/lib/types'
-import { formatDate, formatSalary, label } from '@/lib/utils'
+import { canRemoveApplication, formatDate, formatSalary, label } from '@/lib/utils'
 
 export function JobCard({ job }: { job: Job }) {
   const save = useCreateApplication()
@@ -47,7 +48,12 @@ export function JobCard({ job }: { job: Job }) {
       </div>
       <div className="flex shrink-0 flex-row gap-2 sm:flex-col sm:items-end">
         {job.application_status ? (
-          <StatusBadge status={job.application_status} />
+          <>
+            <StatusBadge status={job.application_status} />
+            {job.application_id && canRemoveApplication(job.application_status) && (
+              <RemoveApplicationButton applicationId={job.application_id} jobTitle={job.title} />
+            )}
+          </>
         ) : (
           <Button size="sm" onClick={() => save.mutate(job.id)} loading={save.isPending}>
             <Bookmark /> Save

@@ -63,4 +63,27 @@ describe('Application tracker', () => {
     expect(await screen.findByText('No applications yet')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Find jobs' })).toHaveAttribute('href', '/jobs')
   })
+
+  it('removes a pre-submission application from the queue after confirmation', async () => {
+    const { calls } = mockApi({
+      ...baseRoutes,
+      '/applications': page(apps),
+      '/applications/a1': { ...apps[0], events: [], documents: [] },
+      'DELETE /applications': () => new Response(null, { status: 204 }),
+    })
+    renderWithProviders(<TrackerPage />, { route: '/applications?focus=a1' })
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove from tracker' }))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(within(dialog).getByText('Remove this application?')).toBeInTheDocument()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Remove' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.url.pathname === '/api/v1/applications/a1')).toBe(true))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it('does not offer removal for a submitted application', async () => {
+    mockApi({ ...baseRoutes, '/applications': page(apps), '/applications/a2': { ...apps[1], events: [], documents: [] } })
+    renderWithProviders(<TrackerPage />, { route: '/applications?focus=a2' })
+    expect(await screen.findByText(/Set the status to Withdrawn instead/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Remove from tracker' })).not.toBeInTheDocument()
+  })
 })

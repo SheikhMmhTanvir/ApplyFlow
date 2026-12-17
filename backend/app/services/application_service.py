@@ -107,6 +107,22 @@ def create_application(
     return app
 
 
+def delete_application(db: Session, app: Application) -> None:
+    """Remove a saved (not yet submitted) application, i.e. unsave the job.
+
+    Its events, documents and reminders go with it; automation run history is
+    kept with the link cleared. A submitted application is kept so ApplyFlow can
+    keep refusing to apply to the same job twice: mark it "withdrawn" instead.
+    """
+    if app.applied_at is not None or app.status not in PRE_SUBMISSION_STATUSES:
+        raise ConflictError(
+            "This application has already been submitted, so it is kept to stop duplicate applications. "
+            "Set its status to Withdrawn instead."
+        )
+    db.delete(app)
+    db.commit()
+
+
 def list_applications(
     db: Session, *, status: list[ApplicationStatus] | None = None, q: str | None = None, offset: int = 0, limit: int = 50
 ) -> tuple[list[Application], int]:

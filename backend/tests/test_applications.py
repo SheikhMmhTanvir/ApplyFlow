@@ -166,3 +166,30 @@ def test_submission_safety(client, profile, synced) -> None:  # type: ignore[no-
     assert again.status_code == 409  # never apply twice
     runs = client.get("/api/v1/automation/runs").json()
     assert runs[0]["kind"] == "submit" and runs[0]["status"] == "success"
+
+
+def test_unsave_removes_application_and_allows_saving_again(client, profile, synced, db) -> None:  # type: ignore[no-untyped-def]
+    app = make_app(client, synced)
+    soon = datetime.now(UTC) + timedelta(days=2)
+    client.patch(f"/api/v1/applications/{app['id']}", json={"deadline": soon.isoformat(), "note": "remember this"})
+    assert db.scalars(select(Reminder)).all()
+    r = client.delete(f"/api/v1/applications/{app['id']}")
+    assert r.status_code == 204
+    assert client.get(f"/api/v1/applications/{app['id']}").status_code == 404
+    db.expire_all()
+    assert db.scalars(select(Reminder)).all() == []  # reminders go with it
+    job = client.get(f"/api/v1/jobs/{app['job_id']}").json()
+    assert job["application_id"] is None and job["application_status"] is None
+    assert client.get("/api/v1/applications").json()["total"] == 0
+    # the job can be saved again afterwards
+    again = client.post("/api/v1/applications", json={"job_id": app["job_id"]})
+    assert again.status_code == 201
+    assert client.delete(f"/api/v1/applications/{app['id']}").status_code == 404
+
+
+def test_submitted_application_cannot_be_deleted(client, profile, synced) -> None:  # type: ignore[no-untyped-def]
+    app = make_app(client, synced)
+    client.post(f"/api/v1/applications/{app['id']}/submit", json={"mode": "manual_confirmation", "confirm": True})
+    r = client.delete(f"/api/v1/applications/{app['id']}")
+    assert r.status_code == 409 and "Withdrawn" in r.json()["error"]["message"]
+    assert client.get(f"/api/v1/applications/{app['id']}").status_code == 200

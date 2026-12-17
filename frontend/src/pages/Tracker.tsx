@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 
 import { PageHeader, ScoreBadge, StatusBadge } from '@/components/common'
+import { RemoveApplicationButton } from '@/components/RemoveApplicationButton'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog, Dialog, DialogContent } from '@/components/ui/dialog'
@@ -13,9 +14,7 @@ import { EmptyState, ErrorState, LoadingState } from '@/components/ui/states'
 import { API_BASE, ApiError, errorMessage } from '@/lib/api'
 import { useApplication, useApplications, useAutofill, usePrepareApplication, useSubmitApplication, useUpdateApplication } from '@/lib/queries'
 import type { Application, ApplicationStatus } from '@/lib/types'
-import { formatDate, fromLocalInput, label, relativeTime, STATUS_ORDER, toLocalInput } from '@/lib/utils'
-
-const PRE_SUBMISSION: ApplicationStatus[] = ['saved', 'interested', 'preparing', 'ready_to_apply']
+import { canRemoveApplication, formatDate, fromLocalInput, label, PRE_SUBMISSION, relativeTime, STATUS_ORDER, toLocalInput } from '@/lib/utils'
 
 function ApplicationDialog({ id, onClose }: { id: string; onClose: () => void }) {
   const app = useApplication(id)
@@ -133,6 +132,17 @@ function ApplicationDialog({ id, onClose }: { id: string; onClose: () => void })
                 </div>
               )}
               <p className="text-xs text-muted-foreground">ApplyFlow never submits without your explicit approval and never bypasses CAPTCHAs or logins.</p>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 p-3">
+              {canRemoveApplication(a.status, a.applied_at) ? (
+                <>
+                  <p className="text-sm text-muted-foreground">Not applying after all? Remove it from your queue.</p>
+                  <RemoveApplicationButton applicationId={id} jobTitle={a.job_title} mode="remove" variant="destructive" onRemoved={onClose} />
+                </>
+              ) : (
+                <p className="text-sm text-muted-foreground">Submitted applications are kept so ApplyFlow never applies twice. Set the status to Withdrawn instead.</p>
+              )}
             </div>
 
             <div>

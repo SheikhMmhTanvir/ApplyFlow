@@ -3,13 +3,14 @@ import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 
 import { PageHeader, ScoreBadge, SkillChips, StatusBadge } from '@/components/common'
+import { RemoveApplicationButton } from '@/components/RemoveApplicationButton'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { ErrorState, LoadingState, Progress } from '@/components/ui/states'
 import { useCreateApplication, useJob, useMatchJob } from '@/lib/queries'
 import type { Match } from '@/lib/types'
-import { formatDate, formatSalary, label } from '@/lib/utils'
+import { canRemoveApplication, formatDate, formatSalary, label } from '@/lib/utils'
 
 export default function JobDetailPage() {
   const { id } = useParams()
@@ -38,11 +39,16 @@ export default function JobDetailPage() {
         actions={
           <>
             {j.application_id ? (
-              <Button variant="outline" asChild>
-                <Link to={`/applications?focus=${j.application_id}`}>
-                  <KanbanSquare /> Open in tracker
-                </Link>
-              </Button>
+              <>
+                <Button variant="outline" asChild>
+                  <Link to={`/applications?focus=${j.application_id}`}>
+                    <KanbanSquare /> Open in tracker
+                  </Link>
+                </Button>
+                {canRemoveApplication(j.application_status) && (
+                  <RemoveApplicationButton applicationId={j.application_id} jobTitle={j.title} variant="outline" size="default" />
+                )}
+              </>
             ) : (
               <Button onClick={() => save.mutate(j.id)} loading={save.isPending}>
                 <Bookmark /> Save to tracker

@@ -64,6 +64,11 @@ def update_application(app_id: uuid.UUID, payload: ApplicationUpdate, db: DbSess
     return _detail(svc.update_application(db, app, payload.model_dump(exclude_unset=True)))
 
 
+@router.delete("/applications/{app_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_application(app_id: uuid.UUID, db: DbSession) -> None:
+    svc.delete_application(db, svc.get_application(db, app_id))
+
+
 @router.post("/applications/{app_id}/tailor-resume", response_model=DocumentOut, status_code=status.HTTP_201_CREATED)
 async def tailor_resume(app_id: uuid.UUID, db: DbSession, ai: AI) -> DocumentOut:
     return DocumentOut.model_validate(await svc.generate_tailored_resume(db, svc.get_application(db, app_id), ai))
