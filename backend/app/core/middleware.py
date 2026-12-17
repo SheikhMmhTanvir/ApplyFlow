@@ -11,6 +11,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp
 
+from app.core.client_ip import client_ip
 from app.core.logging import get_logger
 
 logger = get_logger("applyflow.access")
@@ -65,7 +66,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         if self.per_minute <= 0 or request.url.path in ("/health", "/ready"):
             return await call_next(request)
-        key = request.client.host if request.client else "unknown"
+        key = client_ip(request)
         now = time.monotonic()
         window = self.hits[key]
         while window and now - window[0] > 60:

@@ -19,11 +19,25 @@ export function LoadingState({ rows = 3, label = 'Loading' }: { rows?: number; l
   )
 }
 
-export function EmptyState({ title, description, action, icon }: { title: string; description?: string; action?: React.ReactNode; icon?: React.ReactNode }) {
+export function EmptyState({
+  title,
+  description,
+  action,
+  icon,
+  pageTitle = false,
+}: {
+  title: string
+  description?: string
+  action?: React.ReactNode
+  icon?: React.ReactNode
+  /** Render the title as the page's <h1> (when the empty state is the whole page). */
+  pageTitle?: boolean
+}) {
+  const Title = pageTitle ? 'h1' : 'p'
   return (
     <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed p-10 text-center">
       <div className="text-muted-foreground">{icon ?? <Inbox className="size-8" />}</div>
-      <p className="font-medium">{title}</p>
+      <Title className="font-medium">{title}</Title>
       {description && <p className="max-w-md text-sm text-muted-foreground">{description}</p>}
       {action && <div className="mt-2">{action}</div>}
     </div>

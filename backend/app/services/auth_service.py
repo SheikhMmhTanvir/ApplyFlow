@@ -75,9 +75,9 @@ def register(db: Session, email: str, password: str, *, accept_terms: bool) -> U
     s = get_settings()
     email = normalize_email(email)
     is_first_user = db.scalars(select(User.id).limit(1)).first() is None
-    # Outside production the very first account becomes admin (handy for local Docker). In production
+    # Outside production, on a local FRONTEND_URL, the very first account becomes admin (handy for local Docker). Otherwise
     # only ADMIN_EMAILS can be admins, so a stranger who signs up first never gets admin rights.
-    is_admin = email in s.admin_emails or (is_first_user and not s.admin_emails and s.APP_ENV != "production")
+    is_admin = email in s.admin_emails or (is_first_user and not s.admin_emails and s.dev_conveniences)
     if not s.ALLOW_SIGNUPS and not is_admin:
         raise PermissionDeniedError("New sign-ups are closed at the moment.")
     if not accept_terms:

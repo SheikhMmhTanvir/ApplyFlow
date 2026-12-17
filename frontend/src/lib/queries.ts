@@ -75,7 +75,10 @@ const ALL_DATA: QueryKey[] = [['jobs'], ['job'], ['matches'], ['applications'], 
 // ---------------------------------------------------------------- profile & resumes
 export const useProfile = () => useQuery({ queryKey: keys.profile, queryFn: () => api.get<Profile>('/profile') })
 export const useSaveProfile = () =>
-  useAppMutation((body: Partial<Profile>) => api.put<Profile>('/profile', body), { invalidate: [keys.profile, ['matches']], success: 'Profile saved' })
+  useAppMutation((body: Partial<Profile>) => api.put<Profile>('/profile', body), {
+    invalidate: [keys.profile, ['matches'], ['jobs'], ['job'], ['analytics']],
+    success: 'Profile saved',
+  })
 
 export const useResumes = () => useQuery({ queryKey: keys.resumes, queryFn: () => api.get<Resume[]>('/resumes') })
 export const useResume = (id: string | undefined) =>
@@ -97,7 +100,7 @@ export const useApplyResume = () =>
     ({ id, overwrite }: { id: string; overwrite: boolean }) =>
       api.post<{ updated_fields: string[]; added_skills: string[] }>(`/resumes/${id}/apply-to-profile`, { overwrite }),
     {
-      invalidate: [keys.profile],
+      invalidate: [keys.profile, ['matches'], ['jobs'], ['job'], ['analytics']],
       success: (r) => `Profile updated (${r.updated_fields.length} fields, ${r.added_skills.length} new skills)`,
     },
   )

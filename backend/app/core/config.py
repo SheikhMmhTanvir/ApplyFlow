@@ -57,6 +57,10 @@ class Settings(BaseSettings):
     FRONTEND_URL: str = "http://localhost:5173"
     CORS_EXTRA_ORIGINS: str = ""
     RATE_LIMIT_PER_MINUTE: int = 240
+    # How many reverse proxies sit in front of the API and append to X-Forwarded-For.
+    # Rate limits use the address that many entries from the right, which a client cannot fake.
+    # 1: docker-compose (nginx) or Render alone. 2: Vercel rewrite in front of Render. 0: no proxy.
+    TRUSTED_PROXY_HOPS: int = 1
 
     SMTP_HOST: str = ""
     SMTP_PORT: int = 587
@@ -121,6 +125,22 @@ class Settings(BaseSettings):
     @property
     def admin_emails(self) -> set[str]:
         return {e.strip().lower() for e in self.ADMIN_EMAILS.split(",") if e.strip()}
+
+    @property
+    def frontend_is_local(self) -> bool:
+        from urllib.parse import urlparse
+
+        host = (urlparse(self.FRONTEND_URL).hostname or "").lower()
+        return host in {"localhost", "127.0.0.1", "::1"} or host.endswith(".localhost")
+
+    @property
+    def dev_conveniences(self) -> bool:
+        """Development shortcuts (public /docs, first sign-up becomes admin) only on a local machine.
+
+        A copied development .env on a public server must not hand admin rights to the first
+        stranger who signs up or publish the API schema.
+        """
+        return self.APP_ENV != "production" and self.frontend_is_local
 
     @property
     def cookie_secure(self) -> bool:

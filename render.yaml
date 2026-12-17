@@ -38,6 +38,10 @@ services:
         generateValue: true
       - key: DEMO_MODE
         value: "false"
+      # Vercel's rewrite and Render's proxy both add to X-Forwarded-For; rate limits use the
+      # address 2 entries from the right so clients cannot fake their IP. Use 1 without Vercel.
+      - key: TRUSTED_PROXY_HOPS
+        value: "2"
       # AI: Groq free tier. Each user gets AI_DAILY_LIMIT_PER_USER requests per day.
       - key: AI_PROVIDER
         value: groq

@@ -72,6 +72,12 @@ class NormalizedJob(BaseModel):
     raw: dict[str, Any] = Field(default_factory=dict)
 
 
+def safe_http_url(url: str) -> str:
+    """Keep only absolute http(s) links: a feed must not be able to plant javascript:/data: links."""
+    url = (url or "").strip()
+    return url if url.lower().startswith(("http://", "https://")) else ""
+
+
 def build_normalized_job(
     *,
     external_id: str,
@@ -109,7 +115,7 @@ def build_normalized_job(
         required_years=required_years,
         posted_at=posted_at,
         deadline=deadline,
-        apply_url=apply_url[:1000],
+        apply_url=safe_http_url(apply_url)[:1000],
         raw=raw or {},
     )
 

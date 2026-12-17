@@ -64,7 +64,12 @@ def update_resume(resume_id: uuid.UUID, payload: ResumeUpdate, db: DbSession) ->
 
 @router.post("/{resume_id}/apply-to-profile")
 def apply_to_profile(resume_id: uuid.UUID, payload: ApplyToProfileRequest, db: DbSession) -> dict[str, list[str]]:
-    return svc.apply_resume_to_profile(db, svc.get_resume(db, resume_id), overwrite=payload.overwrite)
+    from app.api.routes.profile import rescore_if_ready
+    from app.services.profile_service import get_profile
+
+    result = svc.apply_resume_to_profile(db, svc.get_resume(db, resume_id), overwrite=payload.overwrite)
+    rescore_if_ready(db, get_profile(db))
+    return result
 
 
 @router.delete("/{resume_id}", status_code=status.HTTP_204_NO_CONTENT)

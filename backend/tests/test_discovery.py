@@ -34,6 +34,17 @@ def test_demo_sync_is_idempotent(client, db) -> None:  # type: ignore[no-untyped
     assert len(runs) == 2 and all(r["status"] == "success" for r in runs)
 
 
+def test_sync_works_with_info_logging(client, caplog) -> None:  # type: ignore[no-untyped-def]
+    # Regression: the "Sync finished" log line used the reserved LogRecord key "created".
+    import logging
+
+    with caplog.at_level(logging.INFO):
+        res = client.post("/api/v1/jobs/sync", json={})
+    assert res.status_code == 200, res.text
+    assert res.json()["results"][0]["status"] == "success"
+    assert any(r.getMessage() == "Sync finished" for r in caplog.records)
+
+
 def test_dedup_within_batch_updates_and_deactivation(db) -> None:  # type: ignore[no-untyped-def]
     src = gh_source(db)
     stats = persist_jobs(db, src, [nj("1"), nj("1"), nj("2", title="Django Developer")], full_listing=True)
