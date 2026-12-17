@@ -2,6 +2,7 @@ import { Bot, BriefcaseBusiness, CalendarClock, RefreshCw, Send, Target, Trophy,
 import { Link } from 'react-router-dom'
 
 import { PageHeader, ScoreBadge, StatCard, StatusBadge } from '@/components/common'
+import { RemoveApplicationButton } from '@/components/RemoveApplicationButton'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -162,6 +163,7 @@ export default function DashboardPage() {
                       </p>
                     </div>
                     <StatusBadge status={a.status} />
+                    <RemoveApplicationButton applicationId={a.id} jobTitle={a.job_title} mode="remove" iconOnly />
                   </li>
                 ))}
               </ul>

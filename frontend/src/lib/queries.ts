@@ -158,6 +158,13 @@ export const useCreateApplication = () =>
     invalidate: ALL_DATA,
     success: 'Saved to your application tracker',
   })
+/** Unsave a job / remove a not-yet-submitted application from the tracker queue. */
+export const useDeleteApplication = () =>
+  useAppMutation((id: string) => api.del<void>(`/applications/${id}`), {
+    // ['application', id] is left alone: refetching it would only 404 now.
+    invalidate: ALL_DATA.filter((k) => k[0] !== 'application'),
+    success: 'Removed from your application tracker',
+  })
 export const useUpdateApplication = () =>
   useAppMutation(
     ({ id, ...body }: { id: string; status?: ApplicationStatus; note?: string; notes?: string; deadline?: string | null; next_follow_up_at?: string | null; interview_dates?: string[]; board_position?: number }) =>

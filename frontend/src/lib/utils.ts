@@ -37,6 +37,11 @@ export function formatSalary(job: Pick<Job, 'salary_min' | 'salary_max' | 'salar
 
 export const label = (value: string) => value.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
 
+/** Statuses before submission: only these can be unsaved / removed from the tracker. */
+export const PRE_SUBMISSION: ApplicationStatus[] = ['saved', 'interested', 'preparing', 'ready_to_apply']
+export const canRemoveApplication = (status: ApplicationStatus | null | undefined, appliedAt?: string | null) =>
+  !!status && !appliedAt && PRE_SUBMISSION.includes(status)
+
 export const STATUS_ORDER: ApplicationStatus[] = [
   'saved',
   'interested',
