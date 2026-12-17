@@ -138,3 +138,21 @@ def test_upgrade_keeps_single_user_data_and_assigns_it(tmp_path: Path) -> None:
         assert conn.execute(text("SELECT count(*) FROM settings WHERE key='match_threshold'")).scalar() == 0
         assert conn.execute(text("SELECT user_id FROM candidate_profile")).scalar() is None  # claimed by the first admin later
     engine.dispose()
+
+
+def test_startup_migration_keeps_app_logging(tmp_path: Path) -> None:
+    """alembic.ini's logging config must not replace the app's handlers or hide INFO logs."""
+    import logging
+
+    root = logging.getLogger()
+    handler = logging.StreamHandler()
+    old_handlers, old_level = root.handlers[:], root.level
+    root.handlers[:] = [handler]
+    root.setLevel(logging.INFO)
+    try:
+        upgrade_head(f"sqlite:///{tmp_path}/logging.db", keep_app_logging=True)
+        assert root.handlers == [handler]
+        assert root.level == logging.INFO
+    finally:
+        root.handlers[:] = old_handlers
+        root.setLevel(old_level)

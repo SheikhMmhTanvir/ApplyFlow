@@ -276,3 +276,16 @@ def test_reminder_emails_only_for_opted_in_verified_users(client: TestClient, pr
 @pytest.fixture(autouse=True)
 def _clear_outbox() -> None:
     OUTBOX.clear()
+
+
+def test_console_email_prints_usable_link_outside_production(capsys, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from app.services.email_service import send_email
+
+    monkeypatch.setattr(get_settings(), "EMAIL_PROVIDER", "console")
+    monkeypatch.setattr(get_settings(), "APP_ENV", "development")
+    assert send_email("dev@example.com", "Confirm", "Open http://localhost:8080/verify-email?token=abc123XYZ")
+    assert "verify-email?token=abc123XYZ" in capsys.readouterr().out
+
+    monkeypatch.setattr(get_settings(), "APP_ENV", "production")
+    assert send_email("dev@example.com", "Confirm", "Open http://localhost:8080/verify-email?token=abc123XYZ")
+    assert "abc123XYZ" not in capsys.readouterr().out

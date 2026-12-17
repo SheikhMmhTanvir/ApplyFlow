@@ -19,8 +19,13 @@ def alembic_config(url: str | None = None) -> Config:
     return cfg
 
 
-def upgrade_head(url: str | None = None) -> None:
-    command.upgrade(alembic_config(url), "head")
+def upgrade_head(url: str | None = None, *, keep_app_logging: bool = False) -> None:
+    """Upgrade to head. Pass keep_app_logging=True from the app: otherwise alembic.ini's logging
+    config replaces the app's handlers and sets the root level to WARNING, hiding every INFO log."""
+    cfg = alembic_config(url)
+    if keep_app_logging:
+        cfg.attributes["skip_logging"] = True
+    command.upgrade(cfg, "head")
 
 
 if __name__ == "__main__":
