@@ -27,7 +27,14 @@ from app.services.skill_service import get_or_create_skills
 logger = get_logger(__name__)
 
 # Sources that return the complete set of open postings; jobs missing from a full sync are closed.
-FULL_LISTING_TYPES = {SourceType.GREENHOUSE, SourceType.LEVER, SourceType.ASHBY, SourceType.DEMO}
+FULL_LISTING_TYPES = {
+    SourceType.GREENHOUSE,
+    SourceType.LEVER,
+    SourceType.ASHBY,
+    SourceType.WORKABLE,
+    SourceType.SMARTRECRUITERS,
+    SourceType.DEMO,
+}
 STALE_RUN_AFTER = timedelta(hours=2)
 
 

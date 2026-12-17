@@ -248,3 +248,108 @@ async def test_invalid_config_rejected() -> None:
             build_adapter("greenhouse", {"board_token": "../etc"}, h)
         with pytest.raises(SourceConfigError):
             build_adapter("rss", {"url": "ftp://x"}, h)
+
+
+@respx.mock
+async def test_workable_parses_jobs() -> None:
+    respx.get("https://apply.workable.com/api/v1/widget/accounts/dhakasoft").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "name": "Dhaka Soft",
+                "jobs": [
+                    {
+                        "title": "Junior Backend Engineer",
+                        "shortcode": "AB12CD",
+                        "code": "",
+                        "employment_type": "Full-time",
+                        "telecommuting": False,
+                        "url": "https://apply.workable.com/j/AB12CD",
+                        "application_url": "https://apply.workable.com/j/AB12CD/apply",
+                        "published_on": "2026-12-01",
+                        "country": "Bangladesh",
+                        "city": "Dhaka",
+                        "state": "",
+                        "locations": [{"country": "Bangladesh", "city": "Dhaka", "region": "Dhaka Division", "hidden": False}],
+                        "description": "<p>Python, Django and PostgreSQL. 1+ years of experience.</p>",
+                    },
+                    {
+                        "title": "Remote React Developer",
+                        "shortcode": "EF34GH",
+                        "telecommuting": True,
+                        "url": "https://apply.workable.com/j/EF34GH",
+                        "locations": [],
+                        "country": "Bangladesh",
+                    },
+                    {"shortcode": "BROKEN"},
+                ],
+            },
+        )
+    )
+    async with http() as h:
+        result = await build_adapter("workable", {"account": "dhakasoft"}, h).fetch()
+    assert [j.external_id for j in result.jobs] == ["AB12CD", "EF34GH"] and len(result.parse_errors) == 1
+    first, second = result.jobs
+    assert first.company == "Dhaka Soft" and first.location == "Dhaka, Dhaka Division, Bangladesh"
+    assert first.apply_url.endswith("/AB12CD/apply") and first.employment_type == EmploymentType.FULL_TIME
+    assert "Django" in first.description and "<p>" not in first.description and first.posted_at is not None
+    assert second.remote_type == RemoteType.REMOTE and second.location == "Bangladesh" and second.apply_url.endswith("/EF34GH")
+
+
+@respx.mock
+async def test_smartrecruiters_paginates_and_fetches_details() -> None:
+    base = "https://api.smartrecruiters.com/v1/companies/PolygonTechnology/postings"
+
+    def posting(i: int) -> dict:
+        return {
+            "id": f"74{i}",
+            "name": f"Software Engineer (Golang) {i}",
+            "releasedDate": "2026-12-10T08:00:00.000Z",
+            "company": {"identifier": "PolygonTechnology", "name": "Polygon Technology"},
+            "location": {"city": "Dhaka", "country": "bd", "remote": i == 3, "fullLocation": "Dhaka, Dhaka Division, Bangladesh"},
+            "typeOfEmployment": {"id": "permanent", "label": "Full-time"},
+            "department": {"label": "Engineering"},
+        }
+
+    pages = respx.get(base)
+    pages.side_effect = [
+        httpx.Response(200, json={"offset": 0, "limit": 2, "totalFound": 3, "content": [posting(1), posting(2)]}),
+        httpx.Response(200, json={"offset": 2, "limit": 2, "totalFound": 3, "content": [posting(3)]}),
+    ]
+    respx.get(f"{base}/741").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "postingUrl": "https://jobs.smartrecruiters.com/PolygonTechnology/741-software-engineer",
+                "applyUrl": "https://jobs.smartrecruiters.com/PolygonTechnology/741-software-engineer?oga=true",
+                "jobAd": {
+                    "sections": {
+                        "jobDescription": {"title": "Job Description", "text": "<p>Build services in Go.</p>"},
+                        "qualifications": {
+                            "title": "Qualifications",
+                            "text": "<ul><li>2+ years of experience with Go and Kubernetes</li></ul>",
+                        },
+                    }
+                },
+            },
+        )
+    )
+    async with http() as h:
+        result = await build_adapter("smartrecruiters", {"company": "PolygonTechnology", "page_size": 2, "max_details": 1}, h).fetch()
+    assert result.pages_fetched == 2 and [j.external_id for j in result.jobs] == ["741", "742", "743"]
+    assert pages.calls[1].request.url.params["offset"] == "2"
+    first = result.jobs[0]
+    assert first.company == "Polygon Technology" and first.location == "Dhaka, Dhaka Division, Bangladesh"
+    assert first.apply_url.endswith("?oga=true") and "Kubernetes" in first.description and first.required_years == 2
+    assert first.employment_type == EmploymentType.FULL_TIME
+    # Beyond max_details: no detail call, falls back to the public job URL.
+    assert result.jobs[1].apply_url == "https://jobs.smartrecruiters.com/PolygonTechnology/742" and result.jobs[1].description == ""
+    assert result.jobs[2].remote_type == RemoteType.REMOTE
+
+
+async def test_new_board_configs_are_validated() -> None:
+    async with http() as h:
+        with pytest.raises(SourceConfigError):
+            build_adapter("workable", {"account": "bad/slug"}, h)
+        with pytest.raises(SourceConfigError):
+            build_adapter("smartrecruiters", {"company": "../x"}, h)

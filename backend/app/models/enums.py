@@ -42,6 +42,8 @@ class SourceType(StrEnum):
     GREENHOUSE = "greenhouse"
     LEVER = "lever"
     ASHBY = "ashby"
+    WORKABLE = "workable"
+    SMARTRECRUITERS = "smartrecruiters"
     RSS = "rss"
     JSON_API = "json_api"
     CAREER_PAGE = "career_page"

@@ -1,6 +1,6 @@
 /** Thin, typed fetch wrapper around the ApplyFlow REST API (`/api/v1`). */
 
-export const API_BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? '/api/v1'
+export const API_BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') || '/api/v1'
 
 export class ApiError extends Error {
   status: number

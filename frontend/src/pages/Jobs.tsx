@@ -1,4 +1,4 @@
-import { Filter, RefreshCw, Save, Search, Trash2, X } from 'lucide-react'
+import { ExternalLink, Filter, RefreshCw, Save, Search, Trash2, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 
@@ -10,6 +10,7 @@ import { Input, Select } from '@/components/ui/input'
 import { Field } from '@/components/ui/label'
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/states'
 import { useCreateSavedSearch, useDeleteSavedSearch, useJobs, useSavedSearches, useSources, useSyncJobs, type JobQuery } from '@/lib/queries'
+import { quickLinks } from '@/lib/quickLinks'
 import { label, splitList } from '@/lib/utils'
 
 const REMOTE = ['remote', 'hybrid', 'onsite']
@@ -231,6 +232,21 @@ export default function JobsPage() {
         )}
 
         <section className="grid content-start gap-3" aria-label="Job results">
+          <nav aria-label="Search other job sites" className="flex flex-wrap items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm">
+            <span className="text-muted-foreground">Also search{filters.q ? ` "${filters.q}"` : ''} on:</span>
+            {quickLinks(filters.q).map((l) => (
+              <a
+                key={l.name}
+                href={l.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={l.note}
+                className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs hover:bg-accent"
+              >
+                {l.name} <ExternalLink className="size-3" aria-hidden="true" />
+              </a>
+            ))}
+          </nav>
           {jobs.isLoading ? (
             <LoadingState rows={5} label="Loading jobs" />
           ) : jobs.isError ? (
