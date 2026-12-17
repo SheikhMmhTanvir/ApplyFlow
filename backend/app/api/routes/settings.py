@@ -20,6 +20,7 @@ def _out(db: DbSession) -> SettingsOut:
         match_threshold=float(values["match_threshold"]),
         automation_level=int(values["automation_level"]),
         auto_save_threshold=float(values["auto_save_threshold"]),
+        email_notifications=bool(values.get("email_notifications")),
         runtime={
             "app_env": s.APP_ENV,
             "ai_provider": s.AI_PROVIDER,
@@ -32,6 +33,8 @@ def _out(db: DbSession) -> SettingsOut:
             "scheduler_enabled": s.SCHEDULER_ENABLED,
             "demo_mode": s.DEMO_MODE,
             "email_notifications": email_enabled(),
+            "ai_daily_limit": s.AI_DAILY_LIMIT_PER_USER,
+            "storage_backend": s.STORAGE_BACKEND,
             "max_resume_size_mb": s.MAX_RESUME_SIZE_MB,
             "database": "sqlite" if s.is_sqlite else "postgresql",
         },

@@ -11,6 +11,7 @@ import { Field } from '@/components/ui/label'
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/states'
 import { Table, TBody, TD, TH, THead, TR } from '@/components/ui/table'
 import { API_BASE } from '@/lib/api'
+import { useAuth } from '@/lib/auth'
 import { useAutomationRuns, useCreateSource, useRunAutomation, useSettings, useSourceCatalog, useSources, useSyncJobs, useSyncRuns, useUpdateSettings, useUpdateSource } from '@/lib/queries'
 import { formatDate, label, relativeTime } from '@/lib/utils'
 
@@ -83,7 +84,8 @@ export default function AutomationPage() {
   const sources = useSources()
   const updateSource = useUpdateSource()
   const sync = useSyncJobs()
-  const syncRuns = useSyncRuns()
+  const { isAdmin } = useAuth()
+  const syncRuns = useSyncRuns(isAdmin)
   const runs = useAutomationRuns()
   const [adding, setAdding] = useState(false)
   const [expanded, setExpanded] = useState<string | null>(null)
@@ -93,10 +95,10 @@ export default function AutomationPage() {
     <div className="grid gap-6">
       <PageHeader
         title="Automation Center"
-        description={`Scheduled discovery runs every ${String(settings.data?.runtime.job_sync_interval_hours ?? 6)} hours${settings.data?.runtime.scheduler_enabled === false ? ' (scheduler disabled)' : ''}. You can also run each step manually.`}
+        description={isAdmin ? `Scheduled discovery runs every ${String(settings.data?.runtime.job_sync_interval_hours ?? 6)} hours${settings.data?.runtime.scheduler_enabled === false ? ' (scheduler disabled)' : ''}, or when the external cron calls the API.` : 'Score the shared job catalog against your profile, save strong matches and prepare drafts. Sources are managed by the site admin.'}
         actions={
           <>
-            <Button variant="outline" onClick={() => run.mutate({ action: 'discover' })} loading={run.isPending && run.variables?.action === 'discover'}><Search /> Discover</Button>
+            {isAdmin && <Button variant="outline" onClick={() => run.mutate({ action: 'discover' })} loading={run.isPending && run.variables?.action === 'discover'}><Search /> Discover</Button>}
             <Button variant="outline" onClick={() => run.mutate({ action: 'match' })} loading={run.isPending && run.variables?.action === 'match'}><Calculator /> Match</Button>
             <Button onClick={() => run.mutate({ action: 'execute', level })} loading={run.isPending && run.variables?.action === 'execute'}><Play /> Run pipeline (level {level})</Button>
           </>
@@ -129,7 +131,7 @@ export default function AutomationPage() {
             <CardTitle>Job sources</CardTitle>
             <CardDescription>LinkedIn and Indeed are intentionally not supported (their terms prohibit automated access).</CardDescription>
           </div>
-          <Button size="sm" onClick={() => setAdding(true)}><Plus /> Add source</Button>
+          {isAdmin && <Button size="sm" onClick={() => setAdding(true)}><Plus /> Add source</Button>}
         </CardHeader>
         <CardContent>
           {sources.isLoading ? <LoadingState /> : sources.isError ? <ErrorState error={sources.error} /> : !sources.data?.length ? (
@@ -145,10 +147,12 @@ export default function AutomationPage() {
                     <TD className="tabular-nums">{s.job_count}</TD>
                     <TD>{s.last_synced_at ? <span>{relativeTime(s.last_synced_at)} <Badge className={s.last_sync_status === 'failed' ? 'bg-rose-500/15 text-rose-700' : ''}>{s.last_sync_status}</Badge></span> : 'never'}</TD>
                     <TD>
-                      <input type="checkbox" aria-label={`Enable ${s.name}`} checked={s.enabled} onChange={(e) => updateSource.mutate({ id: s.id, enabled: e.target.checked })} className="size-4 accent-[var(--primary)]" />
+                      {isAdmin ? (
+                        <input type="checkbox" aria-label={`Enable ${s.name}`} checked={s.enabled} onChange={(e) => updateSource.mutate({ id: s.id, enabled: e.target.checked })} className="size-4 accent-[var(--primary)]" />
+                      ) : s.enabled ? 'yes' : 'no'}
                     </TD>
                     <TD className="text-right">
-                      <Button size="sm" variant="outline" onClick={() => sync.mutate([s.id])} loading={sync.isPending && sync.variables?.[0] === s.id}><RefreshCw /> Sync</Button>
+                      {isAdmin && <Button size="sm" variant="outline" onClick={() => sync.mutate([s.id])} loading={sync.isPending && sync.variables?.[0] === s.id}><RefreshCw /> Sync</Button>}
                     </TD>
                   </TR>
                 ))}
@@ -158,7 +162,7 @@ export default function AutomationPage() {
         </CardContent>
       </Card>
 
-      <Card>
+      {isAdmin && <Card>
         <CardHeader><CardTitle>Synchronization log</CardTitle></CardHeader>
         <CardContent>
           {!syncRuns.data?.length ? <EmptyState title="No syncs yet" /> : (
@@ -177,7 +181,7 @@ export default function AutomationPage() {
             </Table>
           )}
         </CardContent>
-      </Card>
+      </Card>}
 
       <Card>
         <CardHeader><CardTitle>Automation runs</CardTitle><CardDescription>Execution log for discovery, matching, preparation, autofill and submission.</CardDescription></CardHeader>

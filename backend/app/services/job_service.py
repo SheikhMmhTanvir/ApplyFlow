@@ -6,7 +6,7 @@ import uuid
 from typing import Any
 
 from sqlalchemy import Select, and_, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.core.exceptions import NotFoundError
 from app.models import Application, Job, JobMatch, JobSkill, JobSource, Skill
@@ -79,7 +79,7 @@ def build_job_query(f: JobFilters) -> Select[Any]:
 def list_jobs(db: Session, f: JobFilters, offset: int, limit: int) -> tuple[list[Job], int]:
     stmt = build_job_query(f)
     total = db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())) or 0
-    rows = db.scalars(stmt.offset(offset).limit(limit)).unique().all()
+    rows = db.scalars(stmt.options(selectinload(Job.match)).offset(offset).limit(limit)).unique().all()
     return list(rows), total
 
 

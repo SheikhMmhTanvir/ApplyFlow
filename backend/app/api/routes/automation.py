@@ -7,7 +7,7 @@ from fastapi import APIRouter, Query
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 
-from app.api.dependencies import AI, DbSession
+from app.api.dependencies import AI, AdminUser, CurrentUser, DbSession
 from app.core.config import get_settings
 from app.core.exceptions import NotFoundError
 from app.models import AutomationRun
@@ -42,7 +42,8 @@ def evidence(run_id: uuid.UUID, db: DbSession) -> FileResponse:
 
 
 @router.post("/discover")
-async def discover(db: DbSession) -> dict[str, Any]:
+async def discover(_: AdminUser, db: DbSession) -> dict[str, Any]:
+    """Admins only: syncs the shared job catalog."""
     run = start_automation_run(db, AutomationKind.DISCOVER)
     db.commit()
     results = await sync_sources(trigger="manual")
@@ -71,5 +72,6 @@ def match_all(db: DbSession) -> dict[str, Any]:
 
 
 @router.post("/execute")
-async def execute(ai: AI, payload: ExecuteRequest | None = None) -> dict[str, Any]:
-    return await execute_pipeline(payload.level if payload else None, trigger="manual", ai=ai)
+async def execute(user: CurrentUser, ai: AI, payload: ExecuteRequest | None = None) -> dict[str, Any]:
+    # The shared catalog is synced by the admin / cron; a user's run works on the current catalog.
+    return await execute_pipeline(payload.level if payload else None, trigger="manual", ai=ai, sync=False)

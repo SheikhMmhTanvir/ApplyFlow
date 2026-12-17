@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from app.api.dependencies import AI, DbSession, Pagination
+from app.api.dependencies import AI, AdminUser, DbSession, Pagination
 from app.core.exceptions import ConflictError, NotFoundError, ValidationAppError
 from app.models import SavedSearch
 from app.models.enums import EmploymentType, ExperienceLevel, RemoteType
@@ -27,6 +27,7 @@ from app.schemas.job import (
 from app.services import job_service
 from app.services.job_discovery import sync_sources
 from app.services.job_matching import match_job
+from app.services.profile_service import current_profile_id
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
@@ -65,7 +66,8 @@ def list_jobs(db: DbSession, filters: Filters, page: Pagination) -> dict[str, An
 
 
 @router.post("/sync")
-async def sync_jobs(payload: SyncRequest | None = None) -> dict[str, Any]:
+async def sync_jobs(_: AdminUser, payload: SyncRequest | None = None) -> dict[str, Any]:
+    """Admins only: the job catalog is shared by all users."""
     results = await sync_sources(payload.source_ids if payload else None, trigger="manual")
     return {"results": results}
 
@@ -81,7 +83,7 @@ def create_saved_search(payload: SavedSearchIn, db: DbSession) -> SavedSearchOut
         JobFilters.model_validate(payload.filters)
     except ValidationError as exc:
         raise ValidationAppError("Invalid filters", details=exc.errors(include_url=False)) from exc
-    search = SavedSearch(name=payload.name.strip(), filters=payload.filters)
+    search = SavedSearch(profile_id=current_profile_id(db), name=payload.name.strip(), filters=payload.filters)
     db.add(search)
     try:
         db.commit()

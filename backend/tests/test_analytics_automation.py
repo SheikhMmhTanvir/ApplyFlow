@@ -30,7 +30,7 @@ def test_analytics_reflect_database(client, profile, synced, db) -> None:  # typ
     assert len(weeks) == 4 and weeks[-1]["applied"] == 3 and weeks[-1]["created"] == 4 and weeks[-1]["discovered"] == 16
 
 
-def test_automation_pipeline_levels(client, profile) -> None:  # type: ignore[no-untyped-def]
+def test_automation_pipeline_levels(client, profile, synced) -> None:  # type: ignore[no-untyped-def]
     client.patch("/api/v1/settings", json={"auto_save_threshold": 75})
     r = client.post("/api/v1/automation/execute", json={"level": 2})
     assert r.status_code == 200, r.text

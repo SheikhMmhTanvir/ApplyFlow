@@ -59,7 +59,8 @@ def test_cross_source_duplicates_are_linked_not_duplicated(db) -> None:  # type:
 
 
 @respx.mock
-async def test_failed_sync_is_logged_and_notified(db) -> None:  # type: ignore[no-untyped-def]
+async def test_failed_sync_is_logged_and_notified(db, client) -> None:  # type: ignore[no-untyped-def]
+    # the signed-in owner is the admin, who is told about failed syncs
     src = gh_source(db, token="broken")
     respx.get("https://boards-api.greenhouse.io/v1/boards/broken/jobs").mock(return_value=httpx.Response(404))
     result = await sync_source(src.id)

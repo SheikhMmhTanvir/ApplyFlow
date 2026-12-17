@@ -4,7 +4,8 @@
  *   BASE_URL=http://localhost:5173 CV_PATH=./sample-cv.pdf node e2e/smoke.mjs
  *
  * Requires Playwright (npx playwright install chromium) and a backend started in demo mode
- * with an empty database. Screenshots are written to e2e/screenshots/.
+ * (APP_ENV=development, EMAIL_PROVIDER=console) with an empty database: the first account
+ * becomes admin. Screenshots are written to e2e/screenshots/.
  */
 import { mkdirSync } from 'node:fs'
 import { chromium } from 'playwright'
@@ -41,8 +42,31 @@ const nav = async (name, path, heading) => {
 }
 const shot = (name) => page.screenshot({ path: `${OUT}${name}.png`, fullPage: true })
 
+const PASSWORD = 'correct horse battery'
+const signUp = async (email) => {
+  await page.goto(`${BASE}/register`)
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
+  await page.getByLabel('Repeat password').fill(PASSWORD)
+  await page.getByRole('checkbox').check()
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await page.getByRole('heading', { level: 1, name: 'Candidate Profile' }).waitFor()
+}
+
+await step('signed-out visitors land on sign in', async () => {
+  await page.goto(`${BASE}/applications`)
+  await page.getByRole('heading', { name: 'Sign in' }).waitFor()
+  await shot('00-sign-in')
+})
+
+await step('sign up (first account is admin)', async () => {
+  await signUp('owner@example.com')
+  await page.getByText('Confirm your email').waitFor()
+  await page.getByRole('link', { name: 'Admin' }).first().waitFor()
+})
+
 await step('dashboard loads with empty state', async () => {
-  await page.goto(BASE)
+  await page.getByRole('link', { name: 'Dashboard' }).first().click()
   await page.getByRole('heading', { name: 'Dashboard' }).waitFor()
   await page.getByText('Jobs discovered').waitFor()
   await shot('01-dashboard-empty')
@@ -217,9 +241,48 @@ await step('mobile layout', async () => {
   await shot('17-mobile-jobs')
 })
 
+await step('admin page lists users', async () => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(`${BASE}/admin`)
+  await page.getByRole('heading', { level: 1, name: 'Admin' }).waitFor()
+  await page.getByText('owner@example.com').first().waitFor()
+  await shot('18-admin')
+})
+
+await step('a second user sees none of the first user\'s data', async () => {
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await page.getByRole('heading', { name: 'Sign in' }).waitFor()
+  await signUp('second@example.com')
+  await page.getByRole('link', { name: 'Admin' }).first().waitFor({ state: 'detached', timeout: 2000 }).catch(() => {})
+  if (await page.getByRole('link', { name: 'Admin' }).count()) throw new Error('non-admin sees Admin link')
+  await page.goto(`${BASE}/applications`)
+  await page.getByRole('heading', { level: 1, name: 'Application Tracker' }).waitFor()
+  await page.waitForLoadState('networkidle')
+  if (await page.getByText('Test Candidate').count()) throw new Error('profile data leaked')
+  const apps = await (await page.request.get(`${BASE}/api/v1/applications`)).json()
+  if (apps.total !== 0) throw new Error(`second user sees ${apps.total} applications`)
+  const resumes = await (await page.request.get(`${BASE}/api/v1/resumes`)).json()
+  if (resumes.length !== 0) throw new Error(`second user sees ${resumes.length} CVs`)
+  await page.goto(`${BASE}/admin`)
+  await page.getByRole('heading', { level: 1, name: 'Dashboard' }).waitFor()
+  await shot('19-second-user')
+})
+
+await step('account page: sign in again, delete account', async () => {
+  await page.goto(`${BASE}/account`)
+  await page.getByLabel('Your password').fill(PASSWORD)
+  await page.getByLabel('Type "DELETE" to confirm').fill('DELETE')
+  await page.getByRole('button', { name: 'Delete my account' }).click()
+  await page.getByRole('heading', { name: 'Sign in' }).waitFor()
+  await page.getByLabel('Email').fill('second@example.com')
+  await page.getByLabel('Password').fill(PASSWORD)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await page.getByText('Wrong email or password.').waitFor()
+})
+
 await browser.close()
 for (const r of results) console.log(r.join(' | '))
-const relevantErrors = consoleErrors.filter((e) => !/Failed to load resource: the server responded with a status of (403|409|422)/.test(e))
+const relevantErrors = consoleErrors.filter((e) => !/Failed to load resource: the server responded with a status of (401|403|409|422)/.test(e))
 console.log(`console errors: ${relevantErrors.length}`)
 relevantErrors.slice(0, 10).forEach((e) => console.log('  ' + e))
 const failed = results.filter((r) => r[0] === 'FAIL').length

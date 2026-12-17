@@ -7,12 +7,14 @@ only from the user or from a resume the user explicitly applies to the profile.
 from __future__ import annotations
 
 import re
+import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.exceptions import NotFoundError, PermissionDeniedError
+from app.core.tenancy import NOBODY, tenant_of
 from app.models import CandidateProfile, CandidateSkill
 from app.schemas.profile import ProfileOut, ProfileUpdate
 from app.services.skill_service import get_or_create_skills
@@ -32,13 +34,19 @@ _COMPLETENESS_FIELDS = (
 )
 
 
-def get_profile(db: Session) -> CandidateProfile:
-    """Return the single candidate profile, creating an empty one on first use."""
-    profile = db.scalars(select(CandidateProfile).order_by(CandidateProfile.created_at).limit(1)).first()
+def current_profile_id(db: Session) -> uuid.UUID:
+    tenant = tenant_of(db)
+    if not isinstance(tenant, uuid.UUID) or tenant == NOBODY:
+        raise PermissionDeniedError("Sign in to use this feature")
+    return tenant
+
+
+def get_profile(db: Session, profile_id: uuid.UUID | None = None) -> CandidateProfile:
+    """Return the signed-in user's profile (or *profile_id* in background tasks)."""
+    pid = profile_id or current_profile_id(db)
+    profile = db.get(CandidateProfile, pid)
     if profile is None:
-        profile = CandidateProfile()
-        db.add(profile)
-        db.flush()
+        raise NotFoundError("Profile not found")
     return profile
 
 

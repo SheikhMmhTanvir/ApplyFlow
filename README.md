@@ -1,10 +1,10 @@
 # ApplyFlow
 
-ApplyFlow is a personal, AI-assisted job search system. It collects jobs from permitted sources, scores them against your verified profile, prepares tailored resumes, cover letters and application answers, can autofill supported application forms, and tracks every application through to an offer.
+ApplyFlow is an AI-assisted job search web app for many users. It collects jobs from permitted sources, scores them against your verified profile, prepares tailored resumes, cover letters and application answers, can autofill supported application forms, and tracks every application through to an offer.
 
 It was built for Python backend, FastAPI, Django, intern and junior roles in Bangladesh (Chattogram, Dhaka) and remote, but every preference is configurable.
 
-It runs entirely on your computer at no cost. AI is optional; without an API key, documents are built from templates using only your own data.
+People sign up with email and password; each user's profile, CVs, applications and documents are private to them, while the job catalog is shared and managed by admins. It runs on free tiers (Vercel, Render, Neon, Cloudflare R2, cron-job.org; see [docs/deployment.md](docs/deployment.md)) or on your own computer with Docker. AI is optional; without an API key, documents are built from templates using only the user's own data.
 
 **What ApplyFlow will never do**
 
@@ -231,7 +231,7 @@ CI (`.github/workflows/ci.yml`) runs all of the above on every push and pull req
 - **Browser automation:** off by default, isolated browser context per run, domain allowlist, `robots.txt` check, stops at CAPTCHAs and logins, evidence screenshots, and submission only after explicit per-application confirmation.
 - **Dependencies:** `pip-audit` and `npm audit` in CI.
 
-There is no login screen yet (single-user design), so don't expose an instance to the internet without protection in front of it; see [docs/deployment.md](docs/deployment.md#production-configuration).
+- **Accounts:** email and password (scrypt), httpOnly session cookie with server-side sessions, email verification, password reset, rate-limited sign-in, CSRF header check, admin role. Per-user data isolation is enforced for every query at the ORM layer (`app/core/tenancy.py`) and covered by tests. Users can export and delete their data. See [docs/deployment.md](docs/deployment.md#security-model).
 
 ## Implementation checklist
 

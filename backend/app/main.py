@@ -6,14 +6,18 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
+from app.api.dependencies import require_user
 from app.api.routes import (
+    admin,
     analytics,
     applications,
+    auth,
     automation,
+    cron,
     jobs,
     matches,
     notifications,
@@ -27,7 +31,7 @@ from app.api.routes import (
 from app.core.config import get_settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging, get_logger
-from app.core.middleware import BodySizeLimitMiddleware, RateLimitMiddleware, SecurityHeadersMiddleware
+from app.core.middleware import BodySizeLimitMiddleware, CSRFMiddleware, RateLimitMiddleware, SecurityHeadersMiddleware
 from app.database.session import get_engine, session_scope
 
 logger = get_logger(__name__)
@@ -43,11 +47,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         from app.database.migrate import upgrade_head
 
         upgrade_head()
+    from app.services.auth_service import ensure_admins
     from app.services.job_discovery import ensure_default_sources, recover_stale_runs
 
     with session_scope() as db:
         ensure_default_sources(db)
         recover_stale_runs(db)
+        ensure_admins(db)
     scheduler = None
     if s.SCHEDULER_ENABLED:
         from app.automation.scheduler import create_scheduler
@@ -76,19 +82,25 @@ def create_app() -> FastAPI:
     )
     app.state.ready = False
     register_exception_handlers(app)
+    app.add_middleware(CSRFMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
     app.add_middleware(RateLimitMiddleware, per_minute=s.RATE_LIMIT_PER_MINUTE)
     app.add_middleware(BodySizeLimitMiddleware, max_bytes=s.MAX_REQUEST_SIZE_MB * 1024 * 1024)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=s.cors_origins,
-        allow_credentials=False,
+        allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Content-Type", "X-Request-ID"],
+        allow_headers=["Content-Type", "X-Request-ID", "X-Requested-With", "Authorization"],
         expose_headers=["Content-Disposition", "X-Request-ID"],
     )
-    for module in (profile, resumes, sources, jobs, matches, applications, automation, analytics, notifications, settings_routes):
+    # Public: sign-up/sign-in and the external scheduler hook. Admin routes check the role themselves.
+    for module in (auth, cron, admin):
         app.include_router(module.router, prefix=API_PREFIX)
+    # Everything else needs a signed-in user and only ever sees that user's data.
+    signed_in = [Depends(require_user)]
+    for module in (profile, resumes, sources, jobs, matches, applications, automation, analytics, notifications, settings_routes):
+        app.include_router(module.router, prefix=API_PREFIX, dependencies=signed_in)
 
     @app.get("/health", tags=["health"])
     def health() -> dict[str, Any]:

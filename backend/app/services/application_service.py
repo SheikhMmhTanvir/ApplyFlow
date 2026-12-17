@@ -43,7 +43,13 @@ def add_event(
     data: dict[str, Any] | None = None,
 ) -> ApplicationEvent:
     ev = ApplicationEvent(
-        application_id=app.id, event_type=event_type, message=message[:4000], from_status=from_status, to_status=to_status, data=data or {}
+        profile_id=app.profile_id,
+        application_id=app.id,
+        event_type=event_type,
+        message=message[:4000],
+        from_status=from_status,
+        to_status=to_status,
+        data=data or {},
     )
     db.add(ev)
     db.flush()
@@ -213,6 +219,7 @@ def _store_doc(
     warnings: list[str],
 ) -> ApplicationDocument:
     doc = ApplicationDocument(
+        profile_id=app.profile_id,
         application_id=app.id,
         doc_type=doc_type,
         version=_next_version(db, app, doc_type),
@@ -391,8 +398,11 @@ def ensure_not_submitted(app: Application) -> None:
         raise ConflictError("This application has already been submitted. ApplyFlow never applies twice to the same job.")
 
 
-def start_automation_run(db: Session, kind: AutomationKind, app: Application | None = None, trigger: str = "manual") -> AutomationRun:
-    run = AutomationRun(kind=kind, application_id=app.id if app else None, trigger=trigger)
+def start_automation_run(
+    db: Session, kind: AutomationKind, app: Application | None = None, trigger: str = "manual", profile_id: uuid.UUID | None = None
+) -> AutomationRun:
+    pid = app.profile_id if app else (profile_id or get_profile(db).id)
+    run = AutomationRun(profile_id=pid, kind=kind, application_id=app.id if app else None, trigger=trigger)
     db.add(run)
     db.flush()
     return run
@@ -425,6 +435,7 @@ def finish_automation_run(
             error[:500],
             link="/automation",
             dedupe_key=f"autofail:{run.id}",
+            profile_id=run.profile_id,
         )
     db.commit()
 

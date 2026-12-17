@@ -16,6 +16,8 @@ from starlette.concurrency import run_in_threadpool
 from app.core.config import get_settings
 from app.core.exceptions import ConflictError, NotFoundError, ValidationAppError
 from app.core.logging import get_logger
+from app.core.tenancy import SYSTEM, set_session_tenant
+from app.core.tenancy import _current as _tenant_var
 from app.database.session import SessionLocal
 from app.integrations.base import NormalizedJob, PoliteHttpClient, SourceConfigError, SourceFetchError
 from app.integrations.registry import build_adapter, get_adapter_class
@@ -49,6 +51,18 @@ class PersistStats:
 
 
 # ------------------------------------------------------------------------------------ sources
+def admin_profile_ids(db: Session) -> list[uuid.UUID]:
+    from app.models import CandidateProfile, User
+
+    return list(
+        db.scalars(
+            select(CandidateProfile.id)
+            .join(User, User.id == CandidateProfile.user_id)
+            .where(User.is_admin.is_(True), User.is_active.is_(True))
+        ).all()
+    )
+
+
 def validate_source_config(source_type: str, config: dict[str, Any]) -> dict[str, Any]:
     try:
         cls = get_adapter_class(source_type)
@@ -217,7 +231,7 @@ def _start_run(source_id: uuid.UUID, trigger: str) -> tuple[uuid.UUID, str, dict
 def _finish_run(
     run_id: uuid.UUID, *, jobs: list[NormalizedJob] | None, pages: int, parse_errors: list[str], skipped: list[str], error: str | None
 ) -> dict[str, Any]:
-    from app.services.job_matching import match_jobs
+    from app.services.job_matching import match_jobs_all_profiles
     from app.services.notification_service import notify
 
     with SessionLocal() as db:
@@ -256,16 +270,18 @@ def _finish_run(
         source.last_synced_at = now
         source.last_sync_status = run.status.value
         if run.status == SyncStatus.FAILED:
-            notify(
-                db,
-                NotificationKind.SYNC_FAILED,
-                f"Job sync failed: {source.name}",
-                error or "",
-                link="/automation",
-                dedupe_key=f"syncfail:{run.id}",
-            )
+            for admin_pid in admin_profile_ids(db):
+                notify(
+                    db,
+                    NotificationKind.SYNC_FAILED,
+                    f"Job sync failed: {source.name}",
+                    error or "",
+                    link="/admin",
+                    dedupe_key=f"syncfail:{run.id}",
+                    profile_id=admin_pid,
+                )
         db.commit()
-        matched = match_jobs(db, stats.touched_job_ids) if stats.touched_job_ids else 0
+        matched = match_jobs_all_profiles(db, stats.touched_job_ids) if stats.touched_job_ids else 0
         summary = {
             "run_id": str(run.id),
             "source_id": str(source.id),
@@ -286,6 +302,16 @@ def _finish_run(
 
 
 async def sync_source(source_id: uuid.UUID, trigger: str = "manual", client: PoliteHttpClient | None = None) -> dict[str, Any]:
+    # The job catalog is shared: syncing always runs as the system, whoever triggered it,
+    # so new jobs are scored for every user.
+    token = _tenant_var.set(SYSTEM)
+    try:
+        return await _sync_source(source_id, trigger, client)
+    finally:
+        _tenant_var.reset(token)
+
+
+async def _sync_source(source_id: uuid.UUID, trigger: str, client: PoliteHttpClient | None) -> dict[str, Any]:
     run_id, source_type, config, interval, name = await run_in_threadpool(_start_run, source_id, trigger)
     http = client or PoliteHttpClient(min_interval=interval)
     try:
@@ -316,6 +342,7 @@ async def sync_source(source_id: uuid.UUID, trigger: str = "manual", client: Pol
 async def sync_sources(source_ids: list[uuid.UUID] | None = None, trigger: str = "manual", concurrency: int = 3) -> list[dict[str, Any]]:
     def _ids() -> list[uuid.UUID]:
         with SessionLocal() as db:
+            set_session_tenant(db, SYSTEM)
             stmt = select(JobSource.id).where(JobSource.enabled.is_(True))
             if source_ids:
                 stmt = select(JobSource.id).where(JobSource.id.in_(source_ids))

@@ -52,7 +52,7 @@ def test_rate_limit(monkeypatch) -> None:  # type: ignore[no-untyped-def]
     from app.main import create_app
 
     with TestClient(create_app()) as c:
-        codes = [c.get("/api/v1/settings").status_code for _ in range(5)]
+        codes = [c.get("/api/v1/public/config").status_code for _ in range(5)]
     assert codes[:3] == [200, 200, 200]
     assert codes[3] == 429
 
@@ -72,7 +72,7 @@ def test_unhandled_errors_do_not_leak(client: TestClient, monkeypatch) -> None: 
         raise RuntimeError("secret internal detail")
 
     monkeypatch.setattr(analytics_service, "summary", boom)
-    c = TestClient(client.app, raise_server_exceptions=False)
+    c = TestClient(client.app, raise_server_exceptions=False, cookies=client.cookies)
     r = c.get("/api/v1/analytics/summary")
     assert r.status_code == 500
     assert "secret" not in r.text

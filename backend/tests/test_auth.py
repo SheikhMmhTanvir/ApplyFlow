@@ -1,0 +1,278 @@
+"""Accounts: sign-up, sign-in, sessions, verification, password reset, deletion, admin, AI limits, cron."""
+
+from __future__ import annotations
+
+import re
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from app.core.config import get_settings
+from app.models import CandidateProfile, User, UserSession
+from app.services.email_service import OUTBOX
+from tests.conftest import CSRF, OWNER_EMAIL, PASSWORD, RESUME_TEXT, make_pdf, signup
+
+
+def _token_from_last_email(to: str) -> str:
+    msg = next(m for m in reversed(OUTBOX) if m.to == to)
+    return re.search(r"token=([\w-]+)", msg.text).group(1)  # type: ignore[union-attr]
+
+
+def test_signup_signin_signout(client: TestClient, anon_client: TestClient) -> None:
+    me = client.get("/api/v1/auth/me").json()["user"]
+    assert me["email"] == OWNER_EMAIL and me["is_admin"] is True and me["email_verified"] is False
+    # sign out, the cookie no longer works
+    assert client.post("/api/v1/auth/logout").status_code == 204
+    assert client.get("/api/v1/auth/me").status_code == 401
+    # wrong password and unknown email give the same answer
+    bad = anon_client.post("/api/v1/auth/login", json={"email": OWNER_EMAIL, "password": "nope-nope-nope"})
+    unknown = anon_client.post("/api/v1/auth/login", json={"email": "ghost@example.com", "password": "nope-nope-nope"})
+    assert bad.status_code == unknown.status_code == 401
+    assert bad.json()["error"]["message"] == unknown.json()["error"]["message"]
+    ok = anon_client.post("/api/v1/auth/login", json={"email": "  OWNER@Example.com ", "password": PASSWORD})
+    assert ok.status_code == 200 and anon_client.get("/api/v1/auth/me").status_code == 200
+    cookie = ok.headers["set-cookie"].lower()
+    assert "httponly" in cookie and "samesite=lax" in cookie
+
+
+def test_signup_validation(anon_client: TestClient, client: TestClient) -> None:
+    r = anon_client.post("/api/v1/auth/register", json={"email": "x@example.com", "password": "short", "accept_terms": True})
+    assert r.status_code == 422
+    r = anon_client.post("/api/v1/auth/register", json={"email": "not-an-email", "password": PASSWORD, "accept_terms": True})
+    assert r.status_code == 422
+    r = anon_client.post("/api/v1/auth/register", json={"email": "x@example.com", "password": PASSWORD, "accept_terms": False})
+    assert r.status_code == 422
+    r = anon_client.post("/api/v1/auth/register", json={"email": OWNER_EMAIL.upper(), "password": PASSWORD, "accept_terms": True})
+    assert r.status_code == 409
+
+
+def test_second_user_is_not_admin_and_admin_routes_are_protected(client: TestClient, make_user) -> None:  # type: ignore[no-untyped-def]
+    bob = make_user("bob@example.com")
+    assert bob.get("/api/v1/auth/me").json()["user"]["is_admin"] is False
+    assert bob.get("/api/v1/admin/users").status_code == 403
+    assert bob.post("/api/v1/jobs/sync", json={}).status_code == 403
+    assert bob.post("/api/v1/automation/discover").status_code == 403
+    assert bob.post("/api/v1/jobs/sources", json={"name": "x", "source_type": "demo", "config": {}}).status_code == 403
+    assert bob.get("/api/v1/jobs/sources").status_code == 200  # everyone can see the catalog's sources
+
+
+def test_production_first_user_is_not_admin_unless_listed(monkeypatch, app_instance) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("ADMIN_EMAILS", "boss@example.com")
+    get_settings.cache_clear()
+    with TestClient(app_instance, headers=CSRF, base_url="https://testserver") as c:
+        assert signup(c, "stranger@example.com")["is_admin"] is False
+        boss = TestClient(app_instance, headers=CSRF, base_url="https://testserver")
+        assert signup(boss, "boss@example.com")["is_admin"] is True
+
+
+def test_email_verification(client: TestClient) -> None:
+    token = _token_from_last_email(OWNER_EMAIL)
+    r = client.post("/api/v1/auth/verify-email", json={"token": token})
+    assert r.status_code == 200 and r.json()["user"]["email_verified"] is True
+    again = client.post("/api/v1/auth/verify-email", json={"token": token})
+    assert again.status_code == 422  # single use
+    assert client.post("/api/v1/auth/verify-email", json={"token": "made-up"}).status_code == 422
+
+
+def test_password_reset_flow(client: TestClient, anon_client: TestClient) -> None:
+    r = anon_client.post("/api/v1/auth/forgot-password", json={"email": OWNER_EMAIL})
+    assert r.status_code == 202
+    unknown = anon_client.post("/api/v1/auth/forgot-password", json={"email": "ghost@example.com"})
+    assert unknown.status_code == 202 and unknown.json() == r.json()  # no account discovery
+    token = _token_from_last_email(OWNER_EMAIL)
+    new_password = "a brand new passphrase"
+    assert anon_client.post("/api/v1/auth/reset-password", json={"token": token, "password": "short"}).status_code == 422
+    ok = anon_client.post("/api/v1/auth/reset-password", json={"token": token, "password": new_password})
+    assert ok.status_code == 200
+    # old sessions were signed out everywhere, the new password works, the old one does not
+    assert client.get("/api/v1/auth/me").status_code == 401
+    assert anon_client.post("/api/v1/auth/reset-password", json={"token": token, "password": new_password}).status_code == 422
+    assert anon_client.post("/api/v1/auth/login", json={"email": OWNER_EMAIL, "password": PASSWORD}).status_code == 401
+    assert anon_client.post("/api/v1/auth/login", json={"email": OWNER_EMAIL, "password": new_password}).status_code == 200
+
+
+def test_change_password_keeps_this_session_only(client: TestClient, app_instance) -> None:  # type: ignore[no-untyped-def]
+    other = TestClient(app_instance, headers=CSRF)
+    assert other.post("/api/v1/auth/login", json={"email": OWNER_EMAIL, "password": PASSWORD}).status_code == 200
+    bad = client.post("/api/v1/auth/change-password", json={"current_password": "wrong", "new_password": "another good one"})
+    assert bad.status_code == 403
+    ok = client.post("/api/v1/auth/change-password", json={"current_password": PASSWORD, "new_password": "another good one"})
+    assert ok.status_code == 204
+    assert client.get("/api/v1/auth/me").status_code == 200
+    assert other.get("/api/v1/auth/me").status_code == 401
+
+
+def test_expired_session_is_rejected(client: TestClient, db) -> None:  # type: ignore[no-untyped-def]
+    from datetime import UTC, datetime, timedelta
+
+    for s in db.scalars(select(UserSession)).all():
+        s.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+    db.commit()
+    assert client.get("/api/v1/auth/me").status_code == 401
+
+
+def test_csrf_header_required(client: TestClient) -> None:
+    raw = TestClient(client.app, cookies=client.cookies)
+    assert raw.put("/api/v1/profile", json={"full_name": "X"}).status_code == 403
+    assert raw.get("/api/v1/profile").status_code == 200  # reads are fine
+
+
+def test_auth_rate_limit(monkeypatch, anon_client: TestClient) -> None:  # type: ignore[no-untyped-def]
+    from app.api.routes.auth import limiter
+
+    monkeypatch.setenv("AUTH_RATE_LIMIT_PER_MINUTE", "3")
+    get_settings.cache_clear()
+    limiter.hits.clear()
+    codes = [anon_client.post("/api/v1/auth/login", json={"email": "a@b.co", "password": "x" * 8}).status_code for _ in range(5)]
+    assert codes[:3] == [401, 401, 401] and codes[3] == 429
+    limiter.hits.clear()
+
+
+def test_delete_account_removes_everything(client: TestClient, synced, make_user, db) -> None:  # type: ignore[no-untyped-def]
+    alice = make_user("alice@example.com")
+    r = alice.post("/api/v1/resumes/upload", files={"file": ("cv.pdf", make_pdf(RESUME_TEXT), "application/pdf")})
+    assert r.status_code == 201
+    stored = list(get_settings().resume_dir.iterdir())
+    assert len(stored) == 1
+    alice.post("/api/v1/applications", json={"job_id": synced[0]["id"]})
+    assert alice.request("DELETE", "/api/v1/account", json={"password": PASSWORD, "confirm": "nope"}).status_code == 422
+    assert alice.request("DELETE", "/api/v1/account", json={"password": "wrong-password", "confirm": "DELETE"}).status_code == 403
+    gone = alice.request("DELETE", "/api/v1/account", json={"password": PASSWORD, "confirm": "DELETE"})
+    assert gone.status_code == 200 and gone.json()["files_removed"] == 1
+    assert list(get_settings().resume_dir.iterdir()) == []
+    db.expire_all()
+    assert db.scalar(select(User).where(User.email == "alice@example.com")) is None
+    assert len(db.scalars(select(CandidateProfile)).all()) == 1  # only the owner's profile is left
+    assert alice.get("/api/v1/auth/me").status_code == 401
+    # the job catalog is shared and stays
+    assert client.get("/api/v1/jobs").json()["total"] == len(synced)
+
+
+def test_only_admin_cannot_delete_account(client: TestClient) -> None:
+    r = client.request("DELETE", "/api/v1/account", json={"password": PASSWORD, "confirm": "DELETE"})
+    assert r.status_code == 409
+
+
+def test_first_admin_claims_single_user_data(app_instance, db) -> None:  # type: ignore[no-untyped-def]
+    legacy = CandidateProfile(full_name="Old Me")
+    db.add(legacy)
+    db.commit()
+    with TestClient(app_instance, headers=CSRF) as c:
+        signup(c, "me@example.com")
+        assert c.get("/api/v1/profile").json()["full_name"] == "Old Me"
+
+
+# ------------------------------------------------------------------------------ admin
+def test_admin_users_and_limits(client: TestClient, make_user) -> None:  # type: ignore[no-untyped-def]
+    make_user("bob@example.com")
+    users = client.get("/api/v1/admin/users").json()
+    assert users["total"] == 2
+    bob = next(u for u in users["items"] if u["email"] == "bob@example.com")
+    r = client.patch(f"/api/v1/admin/users/{bob['id']}", json={"ai_daily_limit": 3})
+    assert r.json()["ai_daily_limit"] == 3 and r.json()["ai_limit_is_custom"] is True
+    r = client.patch(f"/api/v1/admin/users/{bob['id']}", json={"reset_ai_limit": True})
+    assert r.json()["ai_limit_is_custom"] is False
+    me = next(u for u in users["items"] if u["email"] == OWNER_EMAIL)
+    assert client.patch(f"/api/v1/admin/users/{me['id']}", json={"is_admin": False}).status_code == 409
+    stats = client.get("/api/v1/admin/stats").json()
+    assert stats["users"] == 2 and "ai_requests_today" in stats
+
+
+def test_admin_can_disable_user(client: TestClient, make_user) -> None:  # type: ignore[no-untyped-def]
+    bob = make_user("bob@example.com")
+    bob_id = bob.get("/api/v1/auth/me").json()["user"]["id"]
+    assert client.patch(f"/api/v1/admin/users/{bob_id}", json={"is_active": False}).status_code == 200
+    assert bob.get("/api/v1/auth/me").status_code == 401
+    r = bob.post("/api/v1/auth/login", json={"email": "bob@example.com", "password": PASSWORD})
+    assert r.status_code == 403
+
+
+def test_admin_source_import_and_delete(client: TestClient) -> None:
+    payload = {
+        "sources": [
+            {"name": "Acme", "source_type": "greenhouse", "config": {"board_token": "acme", "company_name": "Acme"}},
+            {"name": "Broken", "source_type": "greenhouse", "config": {}},
+            {"name": "ApplyFlow Demo Jobs", "source_type": "demo", "config": {}},
+        ]
+    }
+    r = client.post("/api/v1/admin/sources/import", json=payload).json()
+    assert r["created"] == 1 and r["skipped_existing"] == ["ApplyFlow Demo Jobs"] and r["invalid"][0]["name"] == "Broken"
+    acme = next(s for s in client.get("/api/v1/jobs/sources").json() if s["name"] == "Acme")
+    assert client.delete(f"/api/v1/admin/sources/{acme['id']}").status_code == 204
+
+
+def test_admin_cannot_delete_source_in_use(client: TestClient, synced) -> None:  # type: ignore[no-untyped-def]
+    client.post("/api/v1/applications", json={"job_id": synced[0]["id"]})
+    demo = client.get("/api/v1/jobs/sources").json()[0]
+    assert client.delete(f"/api/v1/admin/sources/{demo['id']}").status_code == 409
+
+
+# ------------------------------------------------------------------------------ AI limits
+def _cover(c: TestClient, job_id: str) -> dict:  # type: ignore[type-arg]
+    app = c.post("/api/v1/applications", json={"job_id": job_id}).json()
+    return c.post(f"/api/v1/applications/{app['id']}/cover-letter", json={}).json()
+
+
+def test_ai_requires_verified_email(client: TestClient, profile, synced) -> None:  # type: ignore[no-untyped-def]
+    doc = _cover(client, synced[0]["id"])
+    assert doc["generated_by"] == "template"
+    assert any("Verify your email" in w for w in doc["warnings"])
+
+
+def test_ai_daily_limit(client: TestClient, profile, synced, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    client.post("/api/v1/auth/verify-email", json={"token": _token_from_last_email(OWNER_EMAIL)})
+    monkeypatch.setenv("AI_DAILY_LIMIT_PER_USER", "2")
+    get_settings.cache_clear()
+    docs = [_cover(client, synced[i]["id"]) for i in range(3)]
+    assert [d["generated_by"].startswith("mock") for d in docs] == [True, True, False]
+    assert any("today's 2 AI requests" in w for w in docs[2]["warnings"])
+    me = client.get("/api/v1/auth/me").json()["user"]
+    assert me["ai_used_today"] == 2 and me["ai_daily_limit"] == 2
+
+
+def test_verify_disabled_allows_ai(client: TestClient, profile, synced, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setenv("REQUIRE_VERIFIED_EMAIL_FOR_AI", "false")
+    get_settings.cache_clear()
+    assert _cover(client, synced[0]["id"])["generated_by"].startswith("mock")
+
+
+# ------------------------------------------------------------------------------ cron
+def test_cron_requires_secret(anon_client: TestClient) -> None:
+    raw = TestClient(anon_client.app)
+    assert raw.post("/api/v1/cron/reminders").status_code == 401
+    assert raw.post("/api/v1/cron/reminders", headers={"X-Cron-Secret": "wrong"}).status_code == 401
+    ok = raw.post("/api/v1/cron/reminders", headers={"X-Cron-Secret": "test-cron-secret"})
+    assert ok.status_code == 200 and "delivered" in ok.json()
+
+
+def test_cron_sync_runs_in_background(client: TestClient, profile) -> None:  # type: ignore[no-untyped-def]
+    raw = TestClient(client.app)
+    r = raw.post("/api/v1/cron/sync", headers={"X-Cron-Secret": "test-cron-secret"})
+    assert r.status_code == 202
+    # TestClient runs background tasks before returning: jobs exist and were scored for the user
+    assert client.get("/api/v1/jobs").json()["total"] > 0
+    assert client.get("/api/v1/matches").json()["total"] > 0
+
+
+def test_reminder_emails_only_for_opted_in_verified_users(client: TestClient, profile, synced, db) -> None:  # type: ignore[no-untyped-def]
+    from datetime import UTC, datetime, timedelta
+
+    from app.services.notification_service import process_due_reminders
+
+    client.post("/api/v1/auth/verify-email", json={"token": _token_from_last_email(OWNER_EMAIL)})
+    app = client.post("/api/v1/applications", json={"job_id": synced[0]["id"]}).json()
+    client.patch(f"/api/v1/applications/{app['id']}", json={"next_follow_up_at": (datetime.now(UTC) - timedelta(minutes=1)).isoformat()})
+    before = len(OUTBOX)
+    assert process_due_reminders(db) == 1
+    assert len(OUTBOX) == before  # not opted in
+    client.patch("/api/v1/settings", json={"email_notifications": True})
+    client.patch(f"/api/v1/applications/{app['id']}", json={"next_follow_up_at": (datetime.now(UTC) - timedelta(minutes=2)).isoformat()})
+    assert process_due_reminders(db) == 1
+    assert OUTBOX[-1].to == OWNER_EMAIL and "Follow up" in OUTBOX[-1].subject
+
+
+@pytest.fixture(autouse=True)
+def _clear_outbox() -> None:
+    OUTBOX.clear()

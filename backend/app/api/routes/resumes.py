@@ -3,11 +3,19 @@ from __future__ import annotations
 import uuid
 
 from fastapi import APIRouter, File, Form, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 
 from app.api.dependencies import DbSession
 from app.schemas.application import ApplyToProfileRequest, ResumeDetail, ResumeOut, ResumeUpdate
 from app.services import resume_service as svc
+
+
+def content_disposition(filename: str) -> str:
+    from urllib.parse import quote
+
+    ascii_name = filename.encode("ascii", "ignore").decode() or "resume"
+    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(filename)}"
+
 
 router = APIRouter(prefix="/resumes", tags=["resumes"])
 
@@ -29,10 +37,13 @@ def get_resume(resume_id: uuid.UUID, db: DbSession) -> ResumeDetail:
 
 
 @router.get("/{resume_id}/file")
-def download_original(resume_id: uuid.UUID, db: DbSession) -> FileResponse:
+def download_original(resume_id: uuid.UUID, db: DbSession) -> Response:
     resume = svc.get_resume(db, resume_id)
-    media = "application/pdf" if resume.file_type == "pdf" else ("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
-    return FileResponse(svc.resume_path(resume), media_type=media, filename=resume.original_filename)
+    return Response(
+        svc.read_resume_bytes(resume),
+        media_type=svc.CONTENT_TYPES.get(resume.file_type, "application/octet-stream"),
+        headers={"Content-Disposition": content_disposition(resume.original_filename)},
+    )
 
 
 @router.post("/{resume_id}/parse", response_model=ResumeDetail)

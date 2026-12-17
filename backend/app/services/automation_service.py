@@ -28,7 +28,7 @@ from app.services.document_generator import document_text, render_pdf
 from app.services.job_discovery import sync_sources
 from app.services.job_matching import match_jobs
 from app.services.profile_service import candidate_facts, get_profile
-from app.services.resume_service import resume_path
+from app.services.resume_service import read_resume_bytes
 from app.services.settings_service import get_setting
 
 logger = get_logger(__name__)
@@ -53,7 +53,11 @@ def _resume_file_for(db: Session, app: Application) -> Any:
 
         resume = db.get(Resume, app.resume_id)
         if resume:
-            return resume_path(resume)
+            # Browser automation runs on the same machine, so copy the stored CV to a local file.
+            settings.ensure_storage()
+            path = settings.documents_dir / f"resume-{resume.id}.{resume.file_type}"
+            path.write_bytes(read_resume_bytes(resume))
+            return path
     return None
 
 
@@ -128,7 +132,9 @@ async def autofill_application(db: Session, app: Application, *, submit: bool = 
     return payload
 
 
-async def execute_pipeline(level: int | None = None, trigger: str = "manual", ai: AIService | None = None) -> dict[str, Any]:
+async def execute_pipeline(
+    level: int | None = None, trigger: str = "manual", ai: AIService | None = None, *, sync: bool = True
+) -> dict[str, Any]:
     """Run the automation pipeline up to *level*.
 
     1: discover + match + save high-scoring jobs; 2: + generate documents for saved jobs;
@@ -149,9 +155,12 @@ async def execute_pipeline(level: int | None = None, trigger: str = "manual", ai
     log: list[dict[str, Any]] = []
     summary: dict[str, Any] = {"level": lvl}
     try:
-        syncs = await sync_sources(trigger=trigger)
-        summary["sync"] = [{k: s.get(k) for k in ("source", "status", "created", "updated", "duplicates")} for s in syncs]
-        log.append({"msg": "Discovery finished", "sources": len(syncs)})
+        if sync:
+            syncs = await sync_sources(trigger=trigger)
+            summary["sync"] = [{k: s.get(k) for k in ("source", "status", "created", "updated", "duplicates")} for s in syncs]
+            log.append({"msg": "Discovery finished", "sources": len(syncs)})
+        else:
+            log.append({"msg": "Using the shared job catalog (synced by the site's scheduler)"})
 
         def _match_and_save() -> list[uuid.UUID]:
             with SessionLocal() as db:

@@ -31,6 +31,9 @@ def _build_engine(url: str) -> Engine:
 
 def get_engine() -> Engine:
     global _engine, _SessionLocal
+    from app.core import tenancy
+
+    tenancy.install()
     if _engine is None:
         _engine = _build_engine(get_settings().DATABASE_URL)
         _SessionLocal = sessionmaker(bind=_engine, autoflush=False, expire_on_commit=False)
@@ -40,6 +43,9 @@ def get_engine() -> Engine:
 def configure_engine(url: str) -> Engine:
     """Replace the global engine (used by tests and tooling)."""
     global _engine, _SessionLocal
+    from app.core import tenancy
+
+    tenancy.install()
     if _engine is not None:
         _engine.dispose()
     _engine = _build_engine(url)
@@ -54,7 +60,11 @@ def SessionLocal() -> Session:  # noqa: N802 - factory naming
 
 
 def get_db() -> Iterator[Session]:
+    """Request session. It sees no user data until the auth dependency sets the tenant."""
+    from app.core.tenancy import NOBODY, set_session_tenant
+
     db = SessionLocal()
+    set_session_tenant(db, NOBODY)
     try:
         yield db
         db.commit()

@@ -1,0 +1,82 @@
+# Render Blueprint for the ApplyFlow API (free plan).
+# Render dashboard > New > Blueprint > pick this repository. Fill in the values marked
+# `sync: false` when Render asks. See docs/deployment.md for the full walkthrough.
+services:
+  - type: web
+    name: applyflow-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    region: singapore          # closest Render region to Bangladesh
+    buildCommand: pip install -r requirements.txt
+    # --proxy-headers: use the real client IP from Render's proxy (rate limiting).
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.10
+      - key: APP_ENV
+        value: production
+      - key: AUTO_MIGRATE
+        value: "true"
+      - key: LOG_JSON
+        value: "true"
+      # Neon pooled connection string, e.g. postgresql://user:pass@ep-xxx-pooler.ap-southeast-1.aws.neon.tech/neondb?sslmode=require
+      - key: DATABASE_URL
+        sync: false
+      # Your Vercel URL, e.g. https://applyflow.vercel.app (used for CORS and links in emails)
+      - key: FRONTEND_URL
+        sync: false
+      # Your own email: this account becomes admin when it signs up.
+      - key: ADMIN_EMAILS
+        sync: false
+      # Free hosts sleep, so cron-job.org calls /api/v1/cron/* with this secret instead of the in-process scheduler.
+      - key: SCHEDULER_ENABLED
+        value: "false"
+      - key: CRON_SECRET
+        generateValue: true
+      - key: DEMO_MODE
+        value: "false"
+      # AI: Groq free tier. Each user gets AI_DAILY_LIMIT_PER_USER requests per day.
+      - key: AI_PROVIDER
+        value: groq
+      - key: AI_MODEL
+        value: openai/gpt-oss-20b
+      - key: AI_API_KEY
+        sync: false
+      - key: AI_DAILY_LIMIT_PER_USER
+        value: "20"
+      - key: REQUIRE_VERIFIED_EMAIL_FOR_AI
+        value: "true"
+      # Email through an HTTPS API (Render's free plan blocks SMTP ports).
+      - key: EMAIL_PROVIDER
+        value: resend           # or brevo
+      - key: EMAIL_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false             # e.g. "ApplyFlow <no-reply@yourdomain.com>" (a domain verified with Resend)
+      # CV files: Cloudflare R2 (free 10 GB). Render's free plan has no persistent disk.
+      - key: STORAGE_BACKEND
+        value: s3
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_ENDPOINT_URL
+        sync: false             # https://<account_id>.r2.cloudflarestorage.com
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: S3_REGION
+        value: auto
+      # Uploads pass through Vercel's proxy; keep them small.
+      - key: MAX_RESUME_SIZE_MB
+        value: "4"
+      - key: MAX_REQUEST_SIZE_MB
+        value: "5"
+      - key: ENABLE_BROWSER_AUTOMATION
+        value: "false"
+      - key: OPERATOR_NAME
+        sync: false
+      - key: CONTACT_EMAIL
+        sync: false

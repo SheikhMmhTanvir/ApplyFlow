@@ -344,6 +344,7 @@ export interface AppSettings {
   match_threshold: number
   automation_level: number
   auto_save_threshold: number
+  email_notifications?: boolean
   runtime: Record<string, unknown>
 }
 

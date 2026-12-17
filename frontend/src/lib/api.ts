@@ -40,8 +40,14 @@ async function parseError(res: Response): Promise<ApiError> {
   return new ApiError(res.status, err?.code ?? 'http_error', err?.message ?? `Request failed (${res.status})`, err?.details)
 }
 
+/** Fired when the API says the session is missing or expired, so the app can show the sign-in page. */
+export const UNAUTHORIZED_EVENT = 'applyflow:unauthorized'
+
+/** Sent on every request: the API rejects state-changing calls without it (CSRF protection). */
+const BASE_HEADERS = { 'X-Requested-With': 'ApplyFlow' }
+
 export async function request<T>(method: string, path: string, opts: { body?: unknown; query?: Query; form?: FormData } = {}): Promise<T> {
-  const headers: Record<string, string> = {}
+  const headers: Record<string, string> = { ...BASE_HEADERS }
   let body: BodyInit | undefined
   if (opts.form) body = opts.form
   else if (opts.body !== undefined) {
@@ -50,11 +56,16 @@ export async function request<T>(method: string, path: string, opts: { body?: un
   }
   let res: Response
   try {
-    res = await fetch(`${API_BASE}${path}${buildQuery(opts.query)}`, { method, headers, body })
+    // credentials: the session lives in an httpOnly cookie (sent same-site, or cross-site when the API allows it)
+    res = await fetch(`${API_BASE}${path}${buildQuery(opts.query)}`, { method, headers, body, credentials: 'include' })
   } catch {
-    throw new ApiError(0, 'network_error', 'Cannot reach the ApplyFlow API. Is the backend running?')
+    throw new ApiError(0, 'network_error', 'Cannot reach the ApplyFlow server. It may be waking up; try again in a minute.')
   }
-  if (!res.ok) throw await parseError(res)
+  if (!res.ok) {
+    const err = await parseError(res)
+    if (res.status === 401 && !path.startsWith('/auth/')) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
+    throw err
+  }
   if (res.status === 204) return undefined as T
   return (await res.json()) as T
 }
@@ -65,12 +76,13 @@ export const api = {
   put: <T>(path: string, body: unknown) => request<T>('PUT', path, { body }),
   patch: <T>(path: string, body: unknown) => request<T>('PATCH', path, { body }),
   del: <T>(path: string) => request<T>('DELETE', path),
+  delWithBody: <T>(path: string, body: unknown) => request<T>('DELETE', path, { body }),
   upload: <T>(path: string, form: FormData) => request<T>('POST', path, { form }),
 }
 
 /** Download a file from the API and hand it to the browser. */
 export async function downloadFile(path: string, fallbackName: string): Promise<void> {
-  const res = await fetch(`${API_BASE}${path}`)
+  const res = await fetch(`${API_BASE}${path}`, { headers: BASE_HEADERS, credentials: 'include' })
   if (!res.ok) throw await parseError(res)
   const blob = await res.blob()
   const disposition = res.headers.get('Content-Disposition') ?? ''

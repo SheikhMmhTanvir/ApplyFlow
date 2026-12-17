@@ -36,6 +36,24 @@ class BodySizeLimitMiddleware(BaseHTTPMiddleware):
         return await call_next(request)
 
 
+class CSRFMiddleware(BaseHTTPMiddleware):
+    """Reject state-changing API calls that lack the ``X-Requested-With`` header.
+
+    Browsers only let a page add a custom header to a cross-site request after a CORS
+    preflight that our CORS policy approves, so a malicious site cannot forge requests that
+    ride on the session cookie. The cron endpoints authenticate with their own secret.
+    """
+
+    UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
+
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
+        path = request.url.path
+        if request.method in self.UNSAFE and path.startswith("/api/") and not path.startswith("/api/v1/cron/"):
+            if not request.headers.get("x-requested-with"):
+                return _error(403, "csrf_failed", "Missing X-Requested-With header")
+        return await call_next(request)
+
+
 class RateLimitMiddleware(BaseHTTPMiddleware):
     """Simple in-memory sliding-window limiter per client IP (sufficient for a single-user instance)."""
 

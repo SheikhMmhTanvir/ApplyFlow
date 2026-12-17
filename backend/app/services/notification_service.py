@@ -1,11 +1,9 @@
-"""In-app notifications, reminders and optional (free) SMTP email delivery."""
+"""In-app notifications, reminders and optional email delivery of reminders."""
 
 from __future__ import annotations
 
-import smtplib
 import uuid
 from datetime import UTC, datetime, timedelta
-from email.message import EmailMessage
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -24,12 +22,29 @@ INTERVIEW_LEAD = timedelta(days=1)
 
 
 def notify(
-    db: Session, kind: NotificationKind, title: str, body: str = "", *, link: str = "", dedupe_key: str | None = None
+    db: Session,
+    kind: NotificationKind,
+    title: str,
+    body: str = "",
+    *,
+    link: str = "",
+    dedupe_key: str | None = None,
+    profile_id: uuid.UUID | None = None,
 ) -> Notification | None:
-    """Create an in-app notification. A repeated ``dedupe_key`` is ignored (no duplicates)."""
-    if dedupe_key and db.scalars(select(Notification.id).where(Notification.dedupe_key == dedupe_key)).first():
+    """Create an in-app notification for a user (the signed-in one unless *profile_id* is given).
+
+    A repeated ``dedupe_key`` for the same user is ignored (no duplicates).
+    """
+    if profile_id is None:
+        from app.services.profile_service import current_profile_id
+
+        profile_id = current_profile_id(db)
+    if (
+        dedupe_key
+        and db.scalars(select(Notification.id).where(Notification.profile_id == profile_id, Notification.dedupe_key == dedupe_key)).first()
+    ):
         return None
-    n = Notification(kind=kind, title=title[:300], body=body[:4000], link=link[:500], dedupe_key=dedupe_key)
+    n = Notification(profile_id=profile_id, kind=kind, title=title[:300], body=body[:4000], link=link[:500], dedupe_key=dedupe_key)
     try:
         with db.begin_nested():
             db.add(n)
@@ -56,14 +71,16 @@ def mark_all_read(db: Session) -> int:
     return len(rows)
 
 
-def _upsert_reminder(db: Session, key: str, kind: ReminderKind, due: datetime | None, message: str, application_id: uuid.UUID) -> None:
+def _upsert_reminder(
+    db: Session, key: str, kind: ReminderKind, due: datetime | None, message: str, application_id: uuid.UUID, profile_id: uuid.UUID
+) -> None:
     existing = db.scalars(select(Reminder).where(Reminder.dedupe_key == key)).first()
     if due is None:
         if existing and existing.status == ReminderStatus.PENDING:
             existing.status = ReminderStatus.DISMISSED
         return
     if existing is None:
-        db.add(Reminder(dedupe_key=key, kind=kind, due_at=due, message=message, application_id=application_id))
+        db.add(Reminder(profile_id=profile_id, dedupe_key=key, kind=kind, due_at=due, message=message, application_id=application_id))
     elif existing.due_at != due or existing.message != message:
         existing.due_at, existing.message = due, message
         existing.status, existing.notified_at = ReminderStatus.PENDING, None
@@ -82,9 +99,16 @@ def sync_application_reminders(db: Session, app: Application) -> None:
         deadline_due,
         f"Application deadline for {label} is {app.deadline:%Y-%m-%d %H:%M} UTC" if app.deadline else "",
         app.id,
+        app.profile_id,
     )
     _upsert_reminder(
-        db, f"followup:{app.id}", ReminderKind.FOLLOW_UP, app.next_follow_up_at, f"Follow up on your application: {label}", app.id
+        db,
+        f"followup:{app.id}",
+        ReminderKind.FOLLOW_UP,
+        app.next_follow_up_at,
+        f"Follow up on your application: {label}",
+        app.id,
+        app.profile_id,
     )
     for idx, raw in enumerate(app.interview_dates or []):
         try:
@@ -99,6 +123,7 @@ def sync_application_reminders(db: Session, app: Application) -> None:
             when - INTERVIEW_LEAD,
             f"Interview for {label} on {when:%Y-%m-%d %H:%M} UTC",
             app.id,
+            app.profile_id,
         )
     db.flush()
 
@@ -122,6 +147,7 @@ def process_due_reminders(db: Session, now: datetime | None = None) -> int:
             "",
             link=f"/applications?focus={r.application_id}" if r.application_id else "",
             dedupe_key=f"reminder:{r.id}:{r.due_at.isoformat()}",
+            profile_id=r.profile_id,
         )
         r.status, r.notified_at = ReminderStatus.SENT, now
     db.commit()
@@ -130,33 +156,46 @@ def process_due_reminders(db: Session, now: datetime | None = None) -> int:
 
 
 def email_enabled() -> bool:
-    s = get_settings()
-    return bool(s.SMTP_HOST and s.NOTIFY_EMAIL_TO and s.SMTP_FROM)
+    from app.services.email_service import email_configured
+
+    return email_configured() and get_settings().EMAIL_PROVIDER != "console"
 
 
 def send_pending_emails(db: Session) -> int:
-    """Optional: email unsent notifications via any SMTP server (e.g. a free Gmail app password)."""
-    if not email_enabled():
+    """Email unsent notifications to users who opted in (Settings > Email reminders).
+
+    Only reminder-type notifications are emailed, to stay inside free email quotas.
+    """
+    from app.models import CandidateProfile, User
+    from app.services.email_service import email_configured, send_email
+    from app.services.settings_service import get_setting
+
+    if not email_configured():
         return 0
     s = get_settings()
-    pending = db.scalars(select(Notification).where(Notification.emailed.is_(False)).limit(50)).all()
-    if not pending:
-        return 0
-    try:
-        with smtplib.SMTP(s.SMTP_HOST, s.SMTP_PORT, timeout=20) as smtp:
-            smtp.starttls()
-            if s.SMTP_USERNAME:
-                smtp.login(s.SMTP_USERNAME, s.SMTP_PASSWORD.get_secret_value())
-            for n in pending:
-                msg = EmailMessage()
-                msg["Subject"] = f"[ApplyFlow] {n.title}"
-                msg["From"], msg["To"] = s.SMTP_FROM, s.NOTIFY_EMAIL_TO
-                msg.set_content(f"{n.title}\n\n{n.body}\n\n{s.FRONTEND_URL.rstrip('/')}{n.link}")
-                smtp.send_message(msg)
-                n.emailed = True
-        db.commit()
-    except (OSError, smtplib.SMTPException) as exc:
-        logger.warning("Email delivery failed", extra={"error": type(exc).__name__})
-        db.rollback()
-        return 0
-    return len(pending)
+    pending = db.scalars(
+        select(Notification)
+        .where(Notification.emailed.is_(False), Notification.kind.in_(EMAIL_KINDS))
+        .order_by(Notification.created_at)
+        .limit(50)
+    ).all()
+    sent = 0
+    opted: dict[uuid.UUID, str | None] = {}
+    for n in pending:
+        if n.profile_id not in opted:
+            row = db.execute(
+                select(User.email, User.email_verified_at)
+                .join(CandidateProfile, CandidateProfile.user_id == User.id)
+                .where(CandidateProfile.id == n.profile_id, User.is_active.is_(True))
+            ).first()
+            wants = bool(get_setting(db, "email_notifications", n.profile_id))
+            opted[n.profile_id] = row.email if row and row.email_verified_at and wants else None
+        to = opted[n.profile_id]
+        n.emailed = True  # never retried endlessly; in-app notification remains
+        if to and send_email(to, n.title, f"{n.title}\n\n{n.body}\n\n{s.FRONTEND_URL.rstrip('/')}{n.link}"):
+            sent += 1
+    db.commit()
+    return sent
+
+
+EMAIL_KINDS = (NotificationKind.DEADLINE, NotificationKind.INTERVIEW, NotificationKind.FOLLOW_UP)
