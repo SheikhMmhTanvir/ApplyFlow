@@ -63,7 +63,10 @@ def send_email(to: str, subject: str, text: str, transport: httpx.BaseTransport 
     if provider == "console":
         OUTBOX.append(OutgoingEmail(to=to, subject=subject, text=text))
         del OUTBOX[:-_OUTBOX_MAX]
-        logger.info("Email (console provider)", extra={"to_domain": to.split("@")[-1], "subject": subject, "body": text})
+        logger.info("Email (console provider)", extra={"to_domain": to.split("@")[-1], "subject": subject})
+        if s.APP_ENV != "production":
+            # Printed as-is: log redaction would turn the token in a link into "***" and make it useless.
+            print(f"\n----- email to {to}: {subject} -----\n{text}\n----- end of email -----\n", flush=True)
         return True
     sender = s.EMAIL_FROM or s.SMTP_FROM
     try:

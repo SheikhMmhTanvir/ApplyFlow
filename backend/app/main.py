@@ -46,7 +46,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if s.AUTO_MIGRATE:
         from app.database.migrate import upgrade_head
 
-        upgrade_head()
+        upgrade_head(keep_app_logging=True)
     from app.services.auth_service import ensure_admins
     from app.services.job_discovery import ensure_default_sources, recover_stale_runs
 
