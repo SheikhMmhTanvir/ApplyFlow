@@ -132,7 +132,8 @@ export const useDeleteSavedSearch = () =>
 
 export const useSources = () => useQuery({ queryKey: keys.sources, queryFn: () => api.get<Source[]>('/jobs/sources') })
 export const useSourceCatalog = () => useQuery({ queryKey: keys.catalog, queryFn: () => api.get<SourceCatalog>('/jobs/sources/catalog') })
-export const useSyncRuns = () => useQuery({ queryKey: keys.syncRuns, queryFn: () => api.get<SyncRun[]>('/jobs/sources/runs', { limit: 30 }) })
+export const useSyncRuns = (enabled = true) =>
+  useQuery({ queryKey: keys.syncRuns, queryFn: () => api.get<SyncRun[]>('/jobs/sources/runs', { limit: 30 }), enabled })
 export const useCreateSource = () =>
   useAppMutation((body: { name: string; source_type: string; config: Record<string, unknown>; enabled: boolean }) => api.post<Source>('/jobs/sources', body), {
     invalidate: [keys.sources],

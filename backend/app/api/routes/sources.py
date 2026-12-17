@@ -7,7 +7,7 @@ from fastapi import APIRouter, Query, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from app.api.dependencies import DbSession
+from app.api.dependencies import AdminUser, DbSession
 from app.core.exceptions import ConflictError
 from app.integrations.registry import adapter_catalog
 from app.models import JobSource, SyncRun
@@ -87,7 +87,7 @@ def catalog() -> dict[str, Any]:
 
 
 @router.get("/runs", response_model=list[SyncRunOut])
-def sync_runs(db: DbSession, limit: int = Query(50, ge=1, le=200), source_id: uuid.UUID | None = None) -> list[SyncRunOut]:
+def sync_runs(_: AdminUser, db: DbSession, limit: int = Query(50, ge=1, le=200), source_id: uuid.UUID | None = None) -> list[SyncRunOut]:
     stmt = select(SyncRun).order_by(SyncRun.started_at.desc()).limit(limit)
     if source_id:
         stmt = stmt.where(SyncRun.source_id == source_id)
@@ -100,7 +100,7 @@ def sync_runs(db: DbSession, limit: int = Query(50, ge=1, le=200), source_id: uu
 
 
 @router.post("", response_model=SourceOut, status_code=status.HTTP_201_CREATED)
-def create_source(payload: SourceCreate, db: DbSession) -> SourceOut:
+def create_source(payload: SourceCreate, _: AdminUser, db: DbSession) -> SourceOut:
     config = validate_source_config(payload.source_type, payload.config)
     src = JobSource(
         name=payload.name.strip(),
@@ -120,7 +120,7 @@ def create_source(payload: SourceCreate, db: DbSession) -> SourceOut:
 
 
 @router.patch("/{source_id}", response_model=SourceOut)
-def update_source(source_id: uuid.UUID, payload: SourceUpdate, db: DbSession) -> SourceOut:
+def update_source(source_id: uuid.UUID, payload: SourceUpdate, _: AdminUser, db: DbSession) -> SourceOut:
     src = source_by_id(db, source_id)
     if payload.name is not None:
         src.name = payload.name.strip()

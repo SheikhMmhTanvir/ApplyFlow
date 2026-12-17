@@ -11,7 +11,13 @@ export const summary: AnalyticsSummary = {
 export const emptyPage = { items: [], total: 0, page: 1, page_size: 20, pages: 0 }
 
 /** Every read endpoint the app shell and dashboard touch, returning empty data. */
+export const adminUser = {
+  id: 'user-1', email: 'me@example.com', is_admin: true, email_verified: true, created_at: '2026-11-21T00:00:00Z', ai_daily_limit: 20, ai_used_today: 0,
+}
+
 export const baseRoutes = {
+  '/auth/me': { user: adminUser },
+  '/public/config': { app_name: 'ApplyFlow', operator_name: 'ApplyFlow', contact_email: '', allow_signups: true, email_enabled: true, ai_daily_limit: 20, storage: 'local' },
   '/notifications': { ...emptyPage, unread: 0 },
   '/notifications/reminders': [],
   '/analytics/summary': summary,

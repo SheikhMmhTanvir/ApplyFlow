@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import os
+import tempfile
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -27,9 +30,11 @@ from app.services.resume_parser import (
     parse_resume_text,
     sniff_file_type,
 )
+from app.services.storage import get_storage, resume_key
 
 logger = get_logger(__name__)
 CHUNK = 1024 * 256
+CONTENT_TYPES = {"pdf": "application/pdf", "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
 
 
 def safe_display_name(filename: str) -> str:
@@ -39,47 +44,51 @@ def safe_display_name(filename: str) -> str:
     return name or "resume"
 
 
-def resume_path(resume: Resume) -> Path:
-    settings = get_settings()
-    path = (settings.resume_dir / resume.stored_filename).resolve()
-    if settings.resume_dir.resolve() not in path.parents:
-        raise ValidationAppError("Invalid stored path")
-    return path
+def resume_storage_key(resume: Resume) -> str:
+    return resume_key(resume.stored_filename)
+
+
+def read_resume_bytes(resume: Resume) -> bytes:
+    return get_storage().get(resume_storage_key(resume))
+
+
+@contextmanager
+def resume_path(resume: Resume) -> Iterator[Path]:
+    """A local file path for the stored CV (a temporary copy when files live in S3/R2)."""
+    with get_storage().local_path(resume_storage_key(resume)) as path:
+        yield path
 
 
 async def store_upload(db: Session, upload: UploadFile, label: str = "") -> Resume:
     settings = get_settings()
-    settings.ensure_storage()
     original = safe_display_name(upload.filename or "")
     head = await upload.read(8)
     file_type = sniff_file_type(head, original)
     if file_type is None:
         raise ValidationAppError("Only PDF (.pdf) and Word (.docx) files are accepted, and the content must match the extension.")
     stored_filename = f"{uuid.uuid4().hex}.{file_type}"
-    dest = settings.resume_dir / stored_filename
-    digest = hashlib.sha256(head)
-    size = len(head)
-    try:
-        with dest.open("xb") as fh:
-            fh.write(head)
-            while chunk := await upload.read(CHUNK):
-                size += len(chunk)
-                if size > settings.max_resume_bytes:
-                    raise PayloadTooLargeError(f"File exceeds the {settings.MAX_RESUME_SIZE_MB} MB limit")
-                digest.update(chunk)
-                fh.write(chunk)
-        os.chmod(dest, 0o600)
-        if file_type == "docx" and not docx_is_valid(dest):
-            raise ValidationAppError("The DOCX file is not a valid Word document.")
-    except Exception:
-        dest.unlink(missing_ok=True)
-        raise
+    buf = bytearray(head)
+    while chunk := await upload.read(CHUNK):
+        buf.extend(chunk)
+        if len(buf) > settings.max_resume_bytes:
+            raise PayloadTooLargeError(f"File exceeds the {settings.MAX_RESUME_SIZE_MB} MB limit")
+    data = bytes(buf)
+    size = len(data)
+    if file_type == "docx":
+        fd, tmp = tempfile.mkstemp(suffix=".docx")
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(data)
+            if not docx_is_valid(Path(tmp)):
+                raise ValidationAppError("The DOCX file is not a valid Word document.")
+        finally:
+            Path(tmp).unlink(missing_ok=True)
+    digest = hashlib.sha256(data)
 
     profile = get_profile(db)
     sha = digest.hexdigest()
     duplicate = db.scalars(select(Resume).where(Resume.profile_id == profile.id, Resume.sha256 == sha)).first()
     if duplicate:
-        dest.unlink(missing_ok=True)
         raise ConflictError("This exact file has already been uploaded.", details={"resume_id": str(duplicate.id)})
 
     has_any = db.scalars(select(Resume.id).where(Resume.profile_id == profile.id).limit(1)).first() is not None
@@ -93,10 +102,17 @@ async def store_upload(db: Session, upload: UploadFile, label: str = "") -> Resu
         sha256=sha,
         is_default=not has_any,
     )
-    db.add(resume)
-    db.flush()
-    parse_resume(db, resume)
-    db.commit()
+    storage = get_storage()
+    storage.put(resume_key(stored_filename), data, CONTENT_TYPES[file_type])
+    try:
+        db.add(resume)
+        db.flush()
+        parse_resume(db, resume)
+        db.commit()
+    except Exception:
+        db.rollback()
+        storage.delete(resume_key(stored_filename))
+        raise
     db.refresh(resume)
     logger.info("Resume uploaded", extra={"resume_id": str(resume.id), "size": size, "type": file_type})
     return resume
@@ -105,8 +121,9 @@ async def store_upload(db: Session, upload: UploadFile, label: str = "") -> Resu
 def parse_resume(db: Session, resume: Resume) -> Resume:
     """(Re)extract text and parse sections. Never overwrites user corrections unless re-parse is explicit."""
     try:
-        extraction = extract_text(resume_path(resume), resume.file_type)
-    except ResumeExtractionError as exc:
+        with resume_path(resume) as path:
+            extraction = extract_text(path, resume.file_type)
+    except (ResumeExtractionError, NotFoundError) as exc:
         resume.parse_status = ParseStatus.FAILED
         resume.parse_error = str(exc)
         resume.extracted_text = ""
@@ -162,7 +179,7 @@ def update_resume(db: Session, resume: Resume, *, label: str | None, parsed_data
 
 
 def delete_resume(db: Session, resume: Resume) -> None:
-    path = resume_path(resume)
+    key = resume_storage_key(resume)
     was_default = resume.is_default
     db.delete(resume)
     db.flush()
@@ -171,7 +188,7 @@ def delete_resume(db: Session, resume: Resume) -> None:
         if nxt:
             nxt.is_default = True
     db.commit()
-    path.unlink(missing_ok=True)
+    get_storage().delete(key)
 
 
 def apply_resume_to_profile(db: Session, resume: Resume, *, overwrite: bool = False) -> dict[str, Any]:

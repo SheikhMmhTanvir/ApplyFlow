@@ -294,7 +294,7 @@ def match_job(
 ) -> JobMatch:
     profile = profile or get_profile(db)
     cand = cand or snapshot_from_profile(profile)
-    weights = weights or normalize_weights(get_setting(db, "match_weights"))
+    weights = weights or normalize_weights(get_setting(db, "match_weights", profile.id))
     required = [js.skill.name for js in job.skills if js.is_required]
     preferred = [js.skill.name for js in job.skills if not js.is_required]
     r = compute_match(
@@ -320,14 +320,14 @@ def match_job(
     return m
 
 
-def match_jobs(db: Session, job_ids: list[uuid.UUID] | None = None, *, notify_new: bool = True) -> int:
-    """(Re)compute matches for the given jobs (or all active, non-duplicate jobs). Returns count."""
+def match_jobs(db: Session, job_ids: list[uuid.UUID] | None = None, *, notify_new: bool = True, profile_id: uuid.UUID | None = None) -> int:
+    """(Re)compute one user's matches for the given jobs (or all active, non-duplicate jobs). Returns count."""
     from app.services.notification_service import notify
 
-    profile = get_profile(db)
+    profile = get_profile(db, profile_id)
     cand = snapshot_from_profile(profile)
-    weights = normalize_weights(get_setting(db, "match_weights"))
-    threshold = float(get_setting(db, "match_threshold") or 60)
+    weights = normalize_weights(get_setting(db, "match_weights", profile.id))
+    threshold = float(get_setting(db, "match_threshold", profile.id) or 60)
     stmt = select(Job).where(Job.is_active.is_(True), Job.duplicate_of_id.is_(None))
     if job_ids is not None:
         stmt = stmt.where(Job.id.in_(job_ids))
@@ -344,7 +344,30 @@ def match_jobs(db: Session, job_ids: list[uuid.UUID] | None = None, *, notify_ne
                 m.details.get("explanation", ""),
                 link=f"/jobs/{job.id}",
                 dedupe_key=f"match:{job.id}",
+                profile_id=profile.id,
             )
             m.notified = True
     db.commit()
     return count
+
+
+def match_jobs_all_profiles(db: Session, job_ids: list[uuid.UUID] | None = None) -> int:
+    """After a catalog sync: score the new/changed jobs for every user with a usable profile."""
+    from app.models import User
+
+    rows = (
+        db.execute(
+            select(CandidateProfile.id)
+            .outerjoin(User, User.id == CandidateProfile.user_id)
+            .where((User.id.is_(None)) | (User.is_active.is_(True)))
+        )
+        .scalars()
+        .all()
+    )
+    total = 0
+    for pid in rows:
+        profile = db.get(CandidateProfile, pid)
+        if profile is None or not (profile.skills or profile.preferred_job_titles):
+            continue
+        total += match_jobs(db, job_ids, profile_id=pid)
+    return total

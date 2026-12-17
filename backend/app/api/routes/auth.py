@@ -1,0 +1,264 @@
+"""Sign-up, sign-in, sign-out, email verification, password reset and account management."""
+
+from __future__ import annotations
+
+import time
+from collections import defaultdict, deque
+from typing import Any
+
+from fastapi import APIRouter, Request, Response, status
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+
+from app.api.dependencies import CurrentPrincipal, SystemDb
+from app.core.config import get_settings
+from app.core.exceptions import RateLimitedError
+from app.core.tenancy import system_scope
+from app.models import User
+from app.services import auth_service as svc
+from app.services.email_service import email_configured
+
+router = APIRouter(tags=["auth"])
+
+
+# ------------------------------------------------------------------------------ schemas
+class RegisterIn(BaseModel):
+    email: str = Field(max_length=254)
+    password: str = Field(max_length=128)
+    accept_terms: bool = False
+
+
+class LoginIn(BaseModel):
+    email: str = Field(max_length=254)
+    password: str = Field(max_length=128)
+
+
+class EmailIn(BaseModel):
+    email: str = Field(max_length=254)
+
+
+class TokenIn(BaseModel):
+    token: str = Field(max_length=200)
+
+
+class ResetIn(BaseModel):
+    token: str = Field(max_length=200)
+    password: str = Field(max_length=128)
+
+
+class ChangePasswordIn(BaseModel):
+    current_password: str = Field(max_length=128)
+    new_password: str = Field(max_length=128)
+
+
+class DeleteAccountIn(BaseModel):
+    password: str = Field(max_length=128)
+    confirm: str = Field(max_length=20, description='Must be the word "DELETE"')
+
+
+def user_out(user: User) -> dict[str, Any]:
+    from app.services.usage_service import limit_for, used_today
+
+    return {
+        "id": str(user.id),
+        "email": user.email,
+        "is_admin": user.is_admin,
+        "email_verified": user.email_verified,
+        "created_at": user.created_at.isoformat() if user.created_at else None,
+        "ai_daily_limit": limit_for(user),
+        "ai_used_today": used_today(user.id),
+    }
+
+
+# ------------------------------------------------------------------------------ rate limit
+class _AuthLimiter:
+    """Small per-IP limiter for the sign-in / sign-up / reset endpoints (brute-force protection)."""
+
+    def __init__(self) -> None:
+        self.hits: dict[str, deque[float]] = defaultdict(deque)
+
+    def check(self, request: Request, bucket: str) -> None:
+        limit = get_settings().AUTH_RATE_LIMIT_PER_MINUTE
+        if limit <= 0:
+            return
+        key = f"{bucket}:{request.client.host if request.client else 'unknown'}"
+        now = time.monotonic()
+        window = self.hits[key]
+        while window and now - window[0] > 60:
+            window.popleft()
+        if len(window) >= limit:
+            raise RateLimitedError("Too many attempts. Wait a minute and try again.")
+        window.append(now)
+        if len(self.hits) > 10_000:  # keep memory bounded
+            self.hits.clear()
+
+
+limiter = _AuthLimiter()
+
+
+def _set_cookie(response: Response, token: str) -> None:
+    s = get_settings()
+    response.set_cookie(
+        s.SESSION_COOKIE_NAME,
+        token,
+        max_age=s.SESSION_DAYS * 86400,
+        httponly=True,
+        secure=s.cookie_secure,
+        samesite=s.SESSION_COOKIE_SAMESITE,
+        path="/",
+    )
+
+
+def _clear_cookie(response: Response) -> None:
+    s = get_settings()
+    response.delete_cookie(s.SESSION_COOKIE_NAME, path="/", secure=s.cookie_secure, httponly=True, samesite=s.SESSION_COOKIE_SAMESITE)
+
+
+# ------------------------------------------------------------------------------ public
+@router.get("/public/config")
+def public_config() -> dict[str, Any]:
+    s = get_settings()
+    return {
+        "app_name": s.APP_NAME,
+        "operator_name": s.OPERATOR_NAME,
+        "contact_email": s.CONTACT_EMAIL,
+        "allow_signups": s.ALLOW_SIGNUPS,
+        "email_enabled": email_configured() and s.EMAIL_PROVIDER != "console",
+        "ai_daily_limit": s.AI_DAILY_LIMIT_PER_USER,
+        "storage": s.STORAGE_BACKEND,
+    }
+
+
+@router.post("/auth/register", status_code=status.HTTP_201_CREATED)
+def register(payload: RegisterIn, request: Request, response: Response, db: SystemDb) -> dict[str, Any]:
+    limiter.check(request, "register")
+    user = svc.register(db, payload.email, payload.password, accept_terms=payload.accept_terms)
+    token = svc.create_session(db, user, request.headers.get("user-agent", ""))
+    db.commit()
+    _set_cookie(response, token)
+    return {"user": user_out(user), "token": token}
+
+
+@router.post("/auth/login")
+def login(payload: LoginIn, request: Request, response: Response, db: SystemDb) -> dict[str, Any]:
+    limiter.check(request, "login")
+    user, token = svc.login(db, payload.email, payload.password, request.headers.get("user-agent", ""))
+    _set_cookie(response, token)
+    return {"user": user_out(user), "token": token}
+
+
+@router.post("/auth/logout", status_code=status.HTTP_204_NO_CONTENT)
+def logout(request: Request, response: Response, db: SystemDb) -> None:
+    from app.api.dependencies import session_token
+
+    svc.logout(db, session_token(request))
+    _clear_cookie(response)
+
+
+@router.post("/auth/verify-email")
+def verify_email(payload: TokenIn, request: Request, db: SystemDb) -> dict[str, Any]:
+    limiter.check(request, "verify")
+    return {"user": user_out(svc.verify_email(db, payload.token))}
+
+
+@router.post("/auth/forgot-password", status_code=status.HTTP_202_ACCEPTED)
+def forgot_password(payload: EmailIn, request: Request, db: SystemDb) -> dict[str, str]:
+    limiter.check(request, "forgot")
+    svc.request_password_reset(db, payload.email)
+    return {"message": "If an account exists for that email, a reset link is on its way."}
+
+
+@router.post("/auth/reset-password")
+def reset_password(payload: ResetIn, request: Request, response: Response, db: SystemDb) -> dict[str, Any]:
+    limiter.check(request, "reset")
+    user = svc.reset_password(db, payload.token, payload.password)
+    token = svc.create_session(db, user, request.headers.get("user-agent", ""))
+    db.commit()
+    _set_cookie(response, token)
+    return {"user": user_out(user)}
+
+
+# ------------------------------------------------------------------------------ signed in
+@router.get("/auth/me")
+def me(principal: CurrentPrincipal) -> dict[str, Any]:
+    return {"user": user_out(principal.user)}
+
+
+@router.post("/auth/resend-verification", status_code=status.HTTP_202_ACCEPTED)
+def resend_verification(principal: CurrentPrincipal, request: Request, db: SystemDb) -> dict[str, Any]:
+    limiter.check(request, "resend")
+    user = db.get(User, principal.user.id)
+    sent = svc.send_verification(db, user) if user else False
+    return {"sent": sent, "already_verified": bool(user and user.email_verified)}
+
+
+@router.post("/auth/change-password", status_code=status.HTTP_204_NO_CONTENT)
+def change_password(payload: ChangePasswordIn, principal: CurrentPrincipal, request: Request, db: SystemDb) -> None:
+    limiter.check(request, "change")
+    user = db.get(User, principal.user.id)
+    assert user is not None
+    svc.change_password(db, user, payload.current_password, payload.new_password, keep_token=principal.token)
+
+
+@router.get("/account/export")
+def export_account(principal: CurrentPrincipal, db: SystemDb) -> dict[str, Any]:
+    """Everything ApplyFlow stores about you, as JSON (CV files are downloadable from the CV page)."""
+    from app.models import (
+        Application,
+        ApplicationDocument,
+        ApplicationEvent,
+        CandidateProfile,
+        Notification,
+        Resume,
+        SavedSearch,
+        UserSetting,
+    )
+
+    pid = principal.profile_id
+
+    def rows(model: Any, *exclude: str) -> list[dict[str, Any]]:
+        out = []
+        for row in db.scalars(select(model).where(model.profile_id == pid)).all():
+            out.append({c.name: _jsonable(getattr(row, c.name)) for c in model.__table__.columns if c.name not in exclude})
+        return out
+
+    with system_scope(db):
+        profile = db.get(CandidateProfile, pid)
+        return {
+            "account": user_out(principal.user),
+            "profile": {c.name: _jsonable(getattr(profile, c.name)) for c in CandidateProfile.__table__.columns} if profile else {},
+            "resumes": rows(Resume, "stored_filename"),
+            "applications": rows(Application),
+            "documents": rows(ApplicationDocument),
+            "events": rows(ApplicationEvent),
+            "notifications": rows(Notification),
+            "saved_searches": rows(SavedSearch),
+            "settings": rows(UserSetting),
+        }
+
+
+def _jsonable(value: Any) -> Any:
+    import enum
+    import uuid
+    from datetime import date, datetime
+
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    if isinstance(value, enum.Enum):
+        return value.value
+    return value
+
+
+@router.delete("/account")
+def delete_account(payload: DeleteAccountIn, principal: CurrentPrincipal, response: Response, db: SystemDb) -> dict[str, Any]:
+    from app.core.exceptions import ValidationAppError
+
+    if payload.confirm.strip().upper() != "DELETE":
+        raise ValidationAppError("Type DELETE to confirm.")
+    user = db.get(User, principal.user.id)
+    assert user is not None
+    result = svc.delete_account(db, user, payload.password)
+    _clear_cookie(response)
+    return result

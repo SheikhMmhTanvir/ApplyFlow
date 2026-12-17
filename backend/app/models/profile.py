@@ -15,9 +15,12 @@ from app.models.types import enum_column
 
 
 class CandidateProfile(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """The candidate. A single row in the personal edition; the FKs make multi-user expansion straightforward."""
+    """A user's candidate profile (exactly one per user)."""
 
     __tablename__ = "candidate_profile"
+
+    # Nullable only for a profile created by the old single-user edition; it is claimed by the first admin.
+    user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=True, unique=True)
 
     full_name: Mapped[str] = mapped_column(String(200), default="")
     email: Mapped[str] = mapped_column(String(320), default="")

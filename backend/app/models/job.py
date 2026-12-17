@@ -78,8 +78,10 @@ class Job(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     source: Mapped[JobSource] = relationship(back_populates="jobs", lazy="joined")
     skills: Mapped[list[JobSkill]] = relationship(back_populates="job", cascade="all, delete-orphan", lazy="selectin", passive_deletes=True)
+    # The *current user's* match: tenant scoping (app.core.tenancy) filters job_matches by profile.
+    # Loaded on access (not eagerly) so background jobs never load every user's match at once.
     match: Mapped[JobMatch | None] = relationship(
-        back_populates="job", cascade="all, delete-orphan", uselist=False, lazy="selectin", passive_deletes=True
+        back_populates="job", cascade="all, delete-orphan", uselist=False, lazy="select", passive_deletes=True
     )
 
 
@@ -147,6 +149,8 @@ class SyncRun(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 class SavedSearch(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "saved_searches"
+    __table_args__ = (UniqueConstraint("profile_id", "name"),)
 
-    name: Mapped[str] = mapped_column(String(120), nullable=False, unique=True)
+    profile_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("candidate_profile.id", ondelete="CASCADE"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
     filters: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)

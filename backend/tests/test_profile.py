@@ -7,7 +7,8 @@ from tests.conftest import PROFILE
 
 def test_new_profile_is_empty_not_fabricated(client: TestClient) -> None:
     p = client.get("/api/v1/profile").json()
-    assert p["full_name"] == "" and p["email"] == "" and p["skills"] == [] and p["experience"] == []
+    # only the sign-up email is pre-filled; nothing is invented
+    assert p["full_name"] == "" and p["email"] == "owner@example.com" and p["skills"] == [] and p["experience"] == []
     assert p["cgpa"] == ""
 
 

@@ -23,6 +23,11 @@ os.environ.update(
         "RATE_LIMIT_PER_MINUTE": "0",
         "ENABLE_BROWSER_AUTOMATION": "false",
         "ENABLE_AUTO_SUBMISSION": "false",
+        "AUTH_RATE_LIMIT_PER_MINUTE": "0",
+        "EMAIL_PROVIDER": "console",
+        "CRON_SECRET": "test-cron-secret",
+        "ADMIN_EMAILS": "",
+        "STORAGE_BACKEND": "local",
     }
 )
 
@@ -63,12 +68,47 @@ def db() -> Iterator[Any]:
         session.close()
 
 
+CSRF = {"X-Requested-With": "ApplyFlow"}
+OWNER_EMAIL = "owner@example.com"
+PASSWORD = "correct horse battery"
+
+
+def signup(c: TestClient, email: str, password: str = PASSWORD) -> dict[str, Any]:
+    r = c.post("/api/v1/auth/register", json={"email": email, "password": password, "accept_terms": True})
+    assert r.status_code == 201, r.text
+    return r.json()["user"]
+
+
 @pytest.fixture
-def client() -> Iterator[TestClient]:
+def app_instance() -> Any:
     from app.main import create_app
 
-    with TestClient(create_app()) as c:
+    return create_app()
+
+
+@pytest.fixture
+def client(app_instance: Any) -> Iterator[TestClient]:
+    """Signed in as the first account (an admin outside production)."""
+    with TestClient(app_instance, headers=CSRF) as c:
+        signup(c, OWNER_EMAIL)
         yield c
+
+
+@pytest.fixture
+def anon_client(client: TestClient, app_instance: Any) -> TestClient:
+    return TestClient(app_instance, headers=CSRF)
+
+
+@pytest.fixture
+def make_user(client: TestClient, app_instance: Any) -> Any:
+    """Factory: a new signed-in (non-admin) user with their own client."""
+
+    def _make(email: str) -> TestClient:
+        c = TestClient(app_instance, headers=CSRF)
+        signup(c, email)
+        return c
+
+    return _make
 
 
 PROFILE = {

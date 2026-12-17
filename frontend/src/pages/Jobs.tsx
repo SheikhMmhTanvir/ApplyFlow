@@ -9,6 +9,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Input, Select } from '@/components/ui/input'
 import { Field } from '@/components/ui/label'
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/states'
+import { useAuth } from '@/lib/auth'
 import { useCreateSavedSearch, useDeleteSavedSearch, useJobs, useSavedSearches, useSources, useSyncJobs, type JobQuery } from '@/lib/queries'
 import { quickLinks } from '@/lib/quickLinks'
 import { label, splitList } from '@/lib/utils'
@@ -92,6 +93,7 @@ export default function JobsPage() {
   const saveSearch = useCreateSavedSearch()
   const deleteSearch = useDeleteSavedSearch()
   const sync = useSyncJobs()
+  const { isAdmin } = useAuth()
 
   const update = (patch: Partial<Filters>) => {
     setFilters((f) => ({ ...f, ...patch }))
@@ -102,15 +104,17 @@ export default function JobsPage() {
     <div>
       <PageHeader
         title="Job Discovery"
-        description="Jobs collected from your enabled sources. Duplicates across sources are merged automatically."
+        description="Jobs collected from many job sites, refreshed automatically. Duplicates across sites are merged."
         actions={
           <>
             <Button variant="outline" onClick={() => setShowFilters((s) => !s)} aria-expanded={showFilters}>
               <Filter /> Filters
             </Button>
-            <Button onClick={() => sync.mutate(undefined)} loading={sync.isPending}>
-              <RefreshCw /> Sync now
-            </Button>
+            {isAdmin && (
+              <Button onClick={() => sync.mutate(undefined)} loading={sync.isPending}>
+                <RefreshCw /> Sync now
+              </Button>
+            )}
           </>
         }
       />

@@ -63,7 +63,46 @@ class Settings(BaseSettings):
     SMTP_USERNAME: str = ""
     SMTP_PASSWORD: SecretStr = SecretStr("")
     SMTP_FROM: str = ""
-    NOTIFY_EMAIL_TO: str = ""
+
+    # ------------------------------------------------------------------ accounts (multi-user)
+    # Email delivery for verification / password reset / reminders.
+    # console: log the link (development); resend / brevo: HTTPS API (works on Render free, which
+    # blocks SMTP ports); smtp: any SMTP server (paid hosts only).
+    EMAIL_PROVIDER: Literal["console", "resend", "brevo", "smtp", "none"] = "console"
+    EMAIL_API_KEY: SecretStr = SecretStr("")
+    EMAIL_FROM: str = ""  # e.g. "ApplyFlow <no-reply@yourdomain.com>"
+    # Unverified accounts can sign in and browse, but AI features stay locked until the email is verified.
+    REQUIRE_VERIFIED_EMAIL_FOR_AI: bool = True
+    ALLOW_SIGNUPS: bool = True
+    # Comma-separated emails that become admins when they sign up (or on next start if they already exist).
+    ADMIN_EMAILS: str = ""
+    SESSION_DAYS: int = 30
+    SESSION_COOKIE_NAME: str = "applyflow_session"
+    # lax: frontend and API on the same site (Vercel rewrite, docker-compose). none: different sites (needs HTTPS).
+    SESSION_COOKIE_SAMESITE: Literal["lax", "strict", "none"] = "lax"
+    SESSION_COOKIE_SECURE: bool | None = None  # default: true in production
+    AUTH_RATE_LIMIT_PER_MINUTE: int = 10
+    VERIFY_TOKEN_HOURS: int = 48
+    RESET_TOKEN_MINUTES: int = 60
+
+    # Per-user daily AI call limit (admins can override per user). 0 = unlimited.
+    AI_DAILY_LIMIT_PER_USER: int = 20
+
+    # Shared secret for /api/v1/cron/* (call from cron-job.org because free hosts sleep).
+    CRON_SECRET: SecretStr = SecretStr("")
+
+    # File storage: local disk (default) or any S3-compatible bucket (Cloudflare R2, Backblaze B2, AWS S3, MinIO).
+    STORAGE_BACKEND: Literal["local", "s3"] = "local"
+    S3_BUCKET: str = ""
+    S3_ENDPOINT_URL: str = ""  # R2: https://<account_id>.r2.cloudflarestorage.com
+    S3_REGION: str = "auto"
+    S3_ACCESS_KEY_ID: str = ""
+    S3_SECRET_ACCESS_KEY: SecretStr = SecretStr("")
+    S3_PREFIX: str = "applyflow/"
+
+    # Shown on the privacy / terms pages.
+    OPERATOR_NAME: str = "ApplyFlow"
+    CONTACT_EMAIL: str = ""
 
     @field_validator("DATABASE_URL")
     @classmethod
@@ -78,6 +117,16 @@ class Settings(BaseSettings):
     @property
     def is_sqlite(self) -> bool:
         return self.DATABASE_URL.startswith("sqlite")
+
+    @property
+    def admin_emails(self) -> set[str]:
+        return {e.strip().lower() for e in self.ADMIN_EMAILS.split(",") if e.strip()}
+
+    @property
+    def cookie_secure(self) -> bool:
+        if self.SESSION_COOKIE_SECURE is not None:
+            return self.SESSION_COOKIE_SECURE
+        return self.APP_ENV == "production" or self.SESSION_COOKIE_SAMESITE == "none"
 
     @property
     def max_resume_bytes(self) -> int:
@@ -118,9 +167,11 @@ def get_settings() -> Settings:
 ScoringWeights = dict[str, float]
 DEFAULT_WEIGHTS: ScoringWeights = {"skills": 45.0, "title": 25.0, "location": 15.0, "experience": 15.0}
 DEFAULT_MATCH_THRESHOLD = 60.0
+# Per-user settings (stored in ``user_settings``).
 SETTINGS_DEFAULTS: dict[str, object] = {
     "match_weights": DEFAULT_WEIGHTS,
     "match_threshold": DEFAULT_MATCH_THRESHOLD,
     "automation_level": 1,
     "auto_save_threshold": 70.0,
+    "email_notifications": False,
 }

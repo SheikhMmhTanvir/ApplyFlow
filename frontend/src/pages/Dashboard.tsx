@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { EmptyState, ErrorState, LoadingState, Progress } from '@/components/ui/states'
+import { useAuth } from '@/lib/auth'
 import { useApplications, useAutomationRuns, useJobs, useMatches, useProfile, useReminders, useSettings, useSummary, useSyncJobs } from '@/lib/queries'
 import { formatDate, label, relativeTime } from '@/lib/utils'
 
@@ -21,6 +22,7 @@ export default function DashboardPage() {
   const reminders = useReminders()
   const runs = useAutomationRuns()
   const sync = useSyncJobs()
+  const { isAdmin } = useAuth()
 
   if (summary.isError) return <ErrorState error={summary.error} onRetry={() => summary.refetch()} />
   const s = summary.data
@@ -29,7 +31,7 @@ export default function DashboardPage() {
     <div className="grid gap-6">
       <PageHeader
         title="Dashboard"
-        description="Your job search at a glance. Every number comes from your own database."
+        description="Your job search at a glance."
         actions={
           <>
             <Button variant="outline" asChild>
@@ -37,9 +39,11 @@ export default function DashboardPage() {
                 <Bot /> Automation
               </Link>
             </Button>
-            <Button onClick={() => sync.mutate(undefined)} loading={sync.isPending}>
-              <RefreshCw /> Sync jobs now
-            </Button>
+            {isAdmin && (
+              <Button onClick={() => sync.mutate(undefined)} loading={sync.isPending}>
+                <RefreshCw /> Sync jobs now
+              </Button>
+            )}
           </>
         }
       />
@@ -119,7 +123,7 @@ export default function DashboardPage() {
             {newest.isLoading ? (
               <LoadingState />
             ) : !newest.data?.items.length ? (
-              <EmptyState title="No jobs yet" description="Run a sync to fetch jobs from your enabled sources." />
+              <EmptyState title="No jobs yet" description="New jobs appear here after the next scheduled sync of the shared job catalog." />
             ) : (
               <ul className="divide-y">
                 {newest.data.items.map((j) => (

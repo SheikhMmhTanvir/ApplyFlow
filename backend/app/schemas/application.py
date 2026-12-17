@@ -167,6 +167,7 @@ class SettingsOut(BaseModel):
     match_threshold: float
     automation_level: int
     auto_save_threshold: float
+    email_notifications: bool = False
     runtime: dict[str, Any]
 
 
@@ -175,6 +176,7 @@ class SettingsUpdate(BaseModel):
     match_threshold: float | None = Field(default=None, ge=0, le=100)
     automation_level: int | None = Field(default=None, ge=1, le=4)
     auto_save_threshold: float | None = Field(default=None, ge=0, le=100)
+    email_notifications: bool | None = None
 
     @field_validator("match_weights")
     @classmethod

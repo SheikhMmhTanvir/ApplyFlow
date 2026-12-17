@@ -23,11 +23,22 @@ python -m scripts.er_diagram > ../docs/er-diagram.mmd
 
 ## Tables
 
-The 16 tables from the specification, plus `saved_searches`.
+The 16 tables from the specification, `saved_searches`, and five account tables added for multi-user (migration `0002`).
+
+**Shared by everyone:** `skills`, `job_sources`, `jobs`, `job_skills`, `sync_runs`, `settings` (instance-wide). **Owned by one user** (each row has `profile_id`, and every query is filtered to the signed-in user's profile by `app/core/tenancy.py`): `candidate_profile`, `candidate_skills`, `resumes`, `job_matches`, `applications`, `application_documents`, `application_events`, `automation_runs`, `reminders`, `notifications`, `saved_searches`, `user_settings`.
 
 | Table | Purpose |
 |---|---|
-| `candidate_profile` | The single candidate's verified data: contact details, education, experience, projects, certifications, preferences. CGPA is stored as text, exactly as written. |
+| `users` | Accounts: lower-cased unique email, scrypt password hash, `is_admin`, `is_active`, email-verified time, optional per-user AI limit. |
+| `user_sessions` | Signed-in browsers: SHA-256 of the session token, expiry, last seen. |
+| `auth_tokens` | Single-use email verification and password reset tokens (hash only, with expiry). |
+| `ai_usage` | AI requests per user per UTC day (`(user_id, day)` unique). |
+| `user_settings` | Per-user preferences keyed by `(profile_id, key)`: match weights, thresholds, automation level, email reminders. |
+
+
+| Table | Purpose |
+|---|---|
+| `candidate_profile` | One per user (`user_id` unique). The candidate's verified data: contact details, education, experience, projects, certifications, preferences. CGPA is stored as text, exactly as written. |
 | `skills` | Canonical skill vocabulary (`normalized_name` is unique), shared by candidates and jobs. |
 | `candidate_skills` | Which skills the candidate has, and where each came from (`manual`, `resume`). |
 | `resumes` | Uploaded CV files (stored under a random name), the extracted text, parsed data and user corrections. |
@@ -37,13 +48,13 @@ The 16 tables from the specification, plus `saved_searches`.
 | `job_matches` | One score per job and profile: overall plus skill, title, location and experience components, the weights used and an explanation. |
 | `sync_runs` | One row per source synchronization with counts and errors. A partial unique index allows only one `running` sync per source. |
 | `saved_searches` | Named Job Discovery filter sets. |
-| `applications` | One per job (`job_id` is unique, which is how "never apply twice" is enforced in the database). Status, dates, notes, submission method and confirmation. |
+| `applications` | One per job per user (`(profile_id, job_id)` is unique, which is how "never apply twice" is enforced in the database). Status, dates, notes, submission method and confirmation. |
 | `application_documents` | Every generated tailored resume, cover letter and answer set, versioned, with draft/approved status and truthfulness warnings. |
 | `application_events` | Append-only history: status changes, notes, document generation, autofill and submission records. |
 | `automation_runs` | Log of discovery, matching, preparation, autofill and submission runs, including evidence screenshots. |
 | `reminders` | Deadline, interview and follow-up reminders, deduplicated by `dedupe_key`. |
-| `notifications` | In-app notifications (new matches, sync failures, reminders), deduplicated by `dedupe_key`. |
-| `settings` | Key/value user settings (match weights, thresholds, automation level). |
+| `notifications` | In-app notifications (new matches, reminders; sync failures go to admins), deduplicated per user by `(profile_id, dedupe_key)`. |
+| `settings` | Instance-wide key/value settings for admins. |
 
 ## Relationships
 
@@ -68,7 +79,7 @@ The 16 tables from the specification, plus `saved_searches`.
 | `applications` | `reminders` | 0..1 to many | cascade | |
 | `applications` | `automation_runs` | 0..1 to many | set null | Runs not tied to an application (discovery, matching) have no parent. |
 
-`notifications`, `settings` and `saved_searches` are standalone. Every table that holds per-user data already hangs off `candidate_profile` or a table that does, so moving to multi-user SaaS means turning `candidate_profile` into a per-user row and adding a `user_id` to `job_sources`, `settings`, `saved_searches` and `notifications`.
+`users` 1 to 0..1 `candidate_profile` (cascade), and `users` 1 to many `user_sessions`, `auth_tokens`, `ai_usage` (cascade). `candidate_profile` 1 to many `notifications`, `saved_searches`, `user_settings`, `reminders`, `automation_runs`, `application_documents`, `application_events` (cascade), so deleting a user removes all their rows. The ER diagram image predates migration `0002`.
 
 ## Migrations
 

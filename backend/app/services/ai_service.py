@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import re
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -161,9 +162,15 @@ def find_unsupported_claims(text: str, facts: dict[str, Any], context: str = "")
     return list(dict.fromkeys(problems))
 
 
+class AIQuotaError(Exception):
+    """Raised by an AIService gate when the caller may not use AI right now."""
+
+
 class AIService:
-    def __init__(self, provider: AIProvider | None):
+    def __init__(self, provider: AIProvider | None, gate: Callable[[], None] | None = None):
         self.provider = provider
+        # Called before every provider request; raises AIQuotaError to fall back to templates.
+        self.gate = gate
 
     @property
     def available(self) -> bool:
@@ -187,6 +194,11 @@ class AIService:
             f"JOB CONTEXT:\n{context[:4000]}\n\nImprove the wording of this grounded draft without adding facts:\n"
             f"<draft>{draft}</draft>"
         )
+        if self.gate is not None:
+            try:
+                self.gate()
+            except AIQuotaError as exc:
+                return draft, "template", [f"{exc} The deterministic template was used instead."]
         try:
             text = await self.provider.complete(
                 SYSTEM_PROMPT, prompt, max_tokens=max_tokens or get_settings().AI_MAX_TOKENS, temperature=0.3

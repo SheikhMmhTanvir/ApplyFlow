@@ -3,9 +3,15 @@ import { Route, Routes } from 'react-router-dom'
 
 import { AppLayout } from '@/components/layout/AppLayout'
 import { LoadingState } from '@/components/ui/states'
+import { RequireAdmin, RequireAuth } from '@/lib/auth'
+import { ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage, VerifyEmailPage } from '@/pages/auth/AuthPages'
 import DashboardPage from '@/pages/Dashboard'
 
+const AccountPage = lazy(() => import('@/pages/Account'))
+const AdminPage = lazy(() => import('@/pages/Admin'))
 const AnalyticsPage = lazy(() => import('@/pages/Analytics'))
+const PrivacyPage = lazy(() => import('@/pages/Legal').then((m) => ({ default: m.PrivacyPage })))
+const TermsPage = lazy(() => import('@/pages/Legal').then((m) => ({ default: m.TermsPage })))
 const AnswersPage = lazy(() => import('@/pages/Answers'))
 const AutomationPage = lazy(() => import('@/pages/Automation'))
 const CoverLettersPage = lazy(() => import('@/pages/CoverLetters'))
@@ -27,7 +33,16 @@ const page = (key: string, el: React.ReactNode) => <Suspense key={key} fallback=
 export default function App() {
   return (
     <Routes>
-      <Route element={<AppLayout />}>
+      {/* Public pages */}
+      <Route path="login" element={<LoginPage />} />
+      <Route path="register" element={<RegisterPage />} />
+      <Route path="forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="reset-password" element={<ResetPasswordPage />} />
+      <Route path="verify-email" element={<VerifyEmailPage />} />
+      <Route path="privacy" element={page('privacy', <PrivacyPage />)} />
+      <Route path="terms" element={page('terms', <TermsPage />)} />
+      {/* Everything else needs a signed-in user */}
+      <Route element={<RequireAuth><AppLayout /></RequireAuth>}>
         <Route index element={<DashboardPage />} />
         <Route path="jobs" element={page('jobs', <JobsPage />)} />
         <Route path="jobs/:id" element={page('jobs/:id', <JobDetailPage />)} />
@@ -42,6 +57,8 @@ export default function App() {
         <Route path="analytics" element={page('analytics', <AnalyticsPage />)} />
         <Route path="profile" element={page('profile', <ProfilePage />)} />
         <Route path="settings" element={page('settings', <SettingsPage />)} />
+        <Route path="account" element={page('account', <AccountPage />)} />
+        <Route path="admin" element={page('admin', <RequireAdmin><AdminPage /></RequireAdmin>)} />
         <Route path="*" element={page('*', <NotFoundPage />)} />
       </Route>
     </Routes>

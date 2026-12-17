@@ -11,8 +11,14 @@ from app.models.application import (
 )
 from app.models.job import Job, JobMatch, JobSkill, JobSource, SavedSearch, SyncRun
 from app.models.profile import CandidateProfile, CandidateSkill, Resume, Skill
+from app.models.user import AIUsage, AuthToken, User, UserSession, UserSetting
 
 __all__ = [
+    "AIUsage",
+    "AuthToken",
+    "User",
+    "UserSession",
+    "UserSetting",
     "AppSetting",
     "Application",
     "ApplicationDocument",

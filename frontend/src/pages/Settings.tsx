@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Field } from '@/components/ui/label'
 import { ErrorState, LoadingState } from '@/components/ui/states'
 import { useTheme } from '@/hooks/theme'
+import { useAuth } from '@/lib/auth'
 import { useSettings, useUpdateSettings } from '@/lib/queries'
 import { label } from '@/lib/utils'
 
@@ -18,6 +19,7 @@ export default function SettingsPage() {
   const settings = useSettings()
   const update = useUpdateSettings()
   const { theme, toggle } = useTheme()
+  const { isAdmin } = useAuth()
   const [weights, setWeights] = useState<Record<string, number>>({ skills: 45, title: 25, location: 15, experience: 15 })
   const [threshold, setThreshold] = useState(60)
   const [autoSave, setAutoSave] = useState(70)
@@ -36,11 +38,11 @@ export default function SettingsPage() {
 
   return (
     <div className="grid gap-6">
-      <PageHeader title="Settings" description="Scoring weights and thresholds are stored in the database. Runtime flags come from environment variables." />
+      <PageHeader title="Settings" description="Your personal matching and notification preferences." />
       <Card>
         <CardHeader>
           <CardTitle>Match scoring weights</CardTitle>
-          <CardDescription>Weights are normalized, so they do not need to add up to 100 (current total: {total}). Saving re-scores all jobs.</CardDescription>
+          <CardDescription>Weights are normalized, so they do not need to add up to 100 (current total: {total}). Saving re-scores all jobs for you.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">
           <div className="grid gap-3 sm:grid-cols-4">
@@ -67,12 +69,29 @@ export default function SettingsPage() {
         </CardContent>
       </Card>
       <Card>
+        <CardHeader>
+          <CardTitle>Email reminders</CardTitle>
+          <CardDescription>Get deadline, interview and follow-up reminders by email as well as in the app. Needs a confirmed email address.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="size-4 accent-[var(--primary)]"
+              checked={!!settings.data.email_notifications}
+              onChange={(e) => update.mutate({ email_notifications: e.target.checked })}
+            />
+            Email me reminders
+          </label>
+        </CardContent>
+      </Card>
+      <Card>
         <CardHeader><CardTitle>Appearance</CardTitle></CardHeader>
         <CardContent>
           <Button variant="outline" onClick={toggle}>{theme === 'dark' ? <Sun /> : <Moon />} Switch to {theme === 'dark' ? 'light' : 'dark'} theme</Button>
         </CardContent>
       </Card>
-      <Card>
+      {isAdmin && <Card>
         <CardHeader>
           <CardTitle>Runtime configuration</CardTitle>
           <CardDescription>Change these in the backend <code>.env</code> file and restart. Secrets are never sent to the browser.</CardDescription>
@@ -87,7 +106,7 @@ export default function SettingsPage() {
             ))}
           </dl>
         </CardContent>
-      </Card>
+      </Card>}
     </div>
   )
 }
