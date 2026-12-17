@@ -13,6 +13,8 @@ from app.integrations.json_api import JsonApiAdapter
 from app.integrations.lever import LeverAdapter
 from app.integrations.remotive import RemotiveAdapter
 from app.integrations.rss import RSSAdapter
+from app.integrations.smartrecruiters import SmartRecruitersAdapter
+from app.integrations.workable import WorkableAdapter
 
 ADAPTERS: dict[str, type[SourceAdapter]] = {
     a.source_type: a
@@ -20,6 +22,8 @@ ADAPTERS: dict[str, type[SourceAdapter]] = {
         GreenhouseAdapter,
         LeverAdapter,
         AshbyAdapter,
+        WorkableAdapter,
+        SmartRecruitersAdapter,
         RemotiveAdapter,
         RSSAdapter,
         JsonApiAdapter,

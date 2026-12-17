@@ -54,6 +54,18 @@ PRESETS: list[dict[str, Any]] = [
         "config": {"board_name": "", "company_name": ""},
         "note": "Find the board name in jobs.ashbyhq.com/<board>.",
     },
+    {
+        "name": "Workable board (enter the company's account)",
+        "source_type": "workable",
+        "config": {"account": "", "company_name": ""},
+        "note": "Find the account in apply.workable.com/<account>. Many small Dhaka companies use Workable.",
+    },
+    {
+        "name": "SmartRecruiters board (enter the company identifier)",
+        "source_type": "smartrecruiters",
+        "config": {"company": "", "company_name": ""},
+        "note": "Find the identifier in careers.smartrecruiters.com/<company>, e.g. PolygonTechnology (Dhaka).",
+    },
 ]
 
 

@@ -56,4 +56,15 @@ describe('Job Discovery page', () => {
     renderWithProviders(<JobsPage />, { route: '/jobs' })
     expect(await screen.findByText("No jobs match these filters")).toBeInTheDocument()
   })
+
+  it('links out to Bangladesh job sites with the current search', async () => {
+    mockApi({ ...baseRoutes, '/jobs': page([makeJob()]) })
+    renderWithProviders(<JobsPage />, { route: '/jobs?q=Django' })
+    await screen.findByTestId('job-card')
+    const nav = screen.getByRole('navigation', { name: 'Search other job sites' })
+    const bdjobs = Array.from(nav.querySelectorAll('a')).find((a) => a.textContent?.includes('Bdjobs'))!
+    expect(bdjobs).toHaveAttribute('href', 'https://jobs.bdjobs.com/jobsearch.asp?txtsearch=Django')
+    expect(bdjobs).toHaveAttribute('target', '_blank')
+    expect(bdjobs).toHaveAttribute('rel', 'noopener noreferrer')
+  })
 })
