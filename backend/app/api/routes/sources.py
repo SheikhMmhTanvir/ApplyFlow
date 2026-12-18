@@ -76,13 +76,14 @@ def _out(src: JobSource, counts: dict[uuid.UUID, int]) -> SourceOut:
 
 
 @router.get("", response_model=list[SourceOut])
-def list_sources(db: DbSession) -> list[SourceOut]:
+def list_sources(_: AdminUser, db: DbSession) -> list[SourceOut]:
+    """Admins only: regular users see jobs, not which feeds and boards the catalog is built from."""
     counts = source_job_counts(db)
     return [_out(s, counts) for s in db.scalars(select(JobSource).order_by(JobSource.created_at)).all()]
 
 
 @router.get("/catalog")
-def catalog() -> dict[str, Any]:
+def catalog(_: AdminUser) -> dict[str, Any]:
     return {"adapters": adapter_catalog(), "presets": PRESETS}
 
 

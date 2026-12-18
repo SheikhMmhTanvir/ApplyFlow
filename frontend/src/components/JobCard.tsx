@@ -5,12 +5,14 @@ import { ScoreBadge, StatusBadge } from '@/components/common'
 import { RemoveApplicationButton } from '@/components/RemoveApplicationButton'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { useAuth } from '@/lib/auth'
 import { useCreateApplication } from '@/lib/queries'
 import type { Job } from '@/lib/types'
 import { canRemoveApplication, formatDate, formatSalary, label } from '@/lib/utils'
 
 export function JobCard({ job }: { job: Job }) {
   const save = useCreateApplication()
+  const { isAdmin } = useAuth()
   const salary = formatSalary(job)
   return (
     <article className="flex flex-col gap-3 rounded-xl border bg-card p-4 shadow-sm transition-shadow hover:shadow-md sm:flex-row sm:items-start" data-testid="job-card">
@@ -40,7 +42,7 @@ export function JobCard({ job }: { job: Job }) {
           {job.employment_type !== 'unknown' && <Badge>{label(job.employment_type)}</Badge>}
           {job.experience_level !== 'unknown' && <Badge>{label(job.experience_level)}</Badge>}
           {salary && <Badge>{salary}</Badge>}
-          <Badge className="bg-transparent border">{job.source_name}</Badge>
+          {isAdmin && <Badge className="bg-transparent border">{job.source_name}</Badge>}
         </div>
         {job.required_skills.length > 0 && (
           <p className="mt-2 truncate text-xs text-muted-foreground">Skills: {job.required_skills.slice(0, 8).join(', ')}</p>

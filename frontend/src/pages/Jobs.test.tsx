@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import JobsPage, { EMPTY_FILTERS, filtersToQuery } from '@/pages/Jobs'
-import { baseRoutes } from '@/test/fixtures'
+import { adminUser, baseRoutes } from '@/test/fixtures'
 import { makeJob, mockApi, page, renderWithProviders } from '@/test/utils'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -78,5 +78,26 @@ describe('Job Discovery page', () => {
     expect(bdjobs).toHaveAttribute('href', 'https://bdjobs.com/h/jobs?fcatId=8&txtsearch=Django')
     expect(bdjobs).toHaveAttribute('target', '_blank')
     expect(bdjobs).toHaveAttribute('rel', 'noopener noreferrer')
+  })
+})
+
+describe('job sources are admin-only', () => {
+  const regular = { ...baseRoutes, '/auth/me': { user: { ...adminUser, is_admin: false } }, '/jobs': page([makeJob()]) }
+
+  it('hides the source list, filter and badges from regular users', async () => {
+    const { calls } = mockApi(regular)
+    renderWithProviders(<JobsPage />, { route: '/jobs' })
+    await screen.findByTestId('job-card')
+    await waitFor(() => expect(calls.some((c) => c.url.pathname === '/api/v1/auth/me')).toBe(true))
+    expect(screen.queryByLabelText('Source')).not.toBeInTheDocument()
+    expect(screen.queryByText(makeJob().source_name)).not.toBeInTheDocument()
+    expect(calls.some((c) => c.url.pathname === '/api/v1/jobs/sources')).toBe(false)
+  })
+
+  it('still shows them to admins', async () => {
+    const { calls } = mockApi({ ...baseRoutes, '/jobs': page([makeJob()]) })
+    renderWithProviders(<JobsPage />, { route: '/jobs' })
+    expect(await screen.findByText(makeJob().source_name)).toBeInTheDocument()
+    await waitFor(() => expect(calls.some((c) => c.url.pathname === '/api/v1/jobs/sources')).toBe(true))
   })
 })

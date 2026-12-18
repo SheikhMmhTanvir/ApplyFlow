@@ -6,6 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Select } from '@/components/ui/input'
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/states'
 import { Table, TBody, TD, TH, THead, TR } from '@/components/ui/table'
+import { useAuth } from '@/lib/auth'
 import { useActivity, useSourceStats, useSummary } from '@/lib/queries'
 import { label, STATUS_ORDER } from '@/lib/utils'
 
@@ -17,7 +18,8 @@ export default function AnalyticsPage() {
   const [weeks, setWeeks] = useState(12)
   const summary = useSummary()
   const activity = useActivity(weeks)
-  const sources = useSourceStats()
+  const { isAdmin } = useAuth()
+  const sources = useSourceStats(isAdmin)
 
   if (summary.isLoading) return <LoadingState rows={6} label="Loading analytics" />
   if (summary.isError || !summary.data) return <ErrorState error={summary.error} onRetry={() => summary.refetch()} />
@@ -92,7 +94,7 @@ export default function AnalyticsPage() {
             )}
           </CardContent>
         </Card>
-        <Card>
+        {isAdmin && <Card>
           <CardHeader><CardTitle>Jobs by source</CardTitle></CardHeader>
           <CardContent>
             {!sources.data?.length ? <EmptyState title="No sources" /> : (
@@ -110,7 +112,7 @@ export default function AnalyticsPage() {
               </Table>
             )}
           </CardContent>
-        </Card>
+        </Card>}
       </div>
     </div>
   )

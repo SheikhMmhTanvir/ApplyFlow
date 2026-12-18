@@ -54,7 +54,11 @@ def test_second_user_is_not_admin_and_admin_routes_are_protected(client: TestCli
     assert bob.post("/api/v1/jobs/sync", json={}).status_code == 403
     assert bob.post("/api/v1/automation/discover").status_code == 403
     assert bob.post("/api/v1/jobs/sources", json={"name": "x", "source_type": "demo", "config": {}}).status_code == 403
-    assert bob.get("/api/v1/jobs/sources").status_code == 200  # everyone can see the catalog's sources
+    # The source list, adapter catalog and per-source stats are admin-only
+    assert bob.get("/api/v1/jobs/sources").status_code == 403
+    assert bob.get("/api/v1/jobs/sources/catalog").status_code == 403
+    assert bob.get("/api/v1/analytics/sources").status_code == 403
+    assert bob.get("/api/v1/jobs").status_code == 200  # ...but everyone still sees the jobs
 
 
 def test_production_first_user_is_not_admin_unless_listed(monkeypatch, app_instance) -> None:  # type: ignore[no-untyped-def]

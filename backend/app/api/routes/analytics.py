@@ -4,7 +4,7 @@ from typing import Any
 
 from fastapi import APIRouter, Query
 
-from app.api.dependencies import DbSession
+from app.api.dependencies import AdminUser, DbSession
 from app.services import analytics_service
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
@@ -16,7 +16,7 @@ def summary(db: DbSession) -> dict[str, Any]:
 
 
 @router.get("/sources")
-def sources(db: DbSession) -> list[dict[str, Any]]:
+def sources(_: AdminUser, db: DbSession) -> list[dict[str, Any]]:
     return analytics_service.sources(db)
 
 

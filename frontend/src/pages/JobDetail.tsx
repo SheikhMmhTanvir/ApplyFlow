@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { EmptyState, ErrorState, LoadingState, Progress } from '@/components/ui/states'
 import { ApiError } from '@/lib/api'
+import { useAuth } from '@/lib/auth'
 import { useCreateApplication, useJob, useMatchJob } from '@/lib/queries'
 import type { Match } from '@/lib/types'
 import { canRemoveApplication, formatDate, formatSalary, label } from '@/lib/utils'
@@ -16,6 +17,7 @@ import { canRemoveApplication, formatDate, formatSalary, label } from '@/lib/uti
 export default function JobDetailPage() {
   const { id } = useParams()
   const job = useJob(id)
+  const { isAdmin } = useAuth()
   const match = useMatchJob()
   const save = useCreateApplication()
   const [details, setDetails] = useState<Match | null>(null)
@@ -51,7 +53,7 @@ export default function JobDetailPage() {
       </Button>
       <PageHeader
         title={j.title}
-        description={`${j.company || 'Unknown company'} · ${j.location || 'Location not stated'} · via ${j.source_name}`}
+        description={`${j.company || 'Unknown company'} · ${j.location || 'Location not stated'}${isAdmin ? ` · via ${j.source_name}` : ''}`}
         actions={
           <>
             {j.application_id ? (
@@ -115,9 +117,9 @@ export default function JobDetailPage() {
                 <div>
                   <p className="mb-1 font-medium">Also listed on</p>
                   <ul className="list-inside list-disc text-muted-foreground">
-                    {j.duplicates.map((d) => (
+                    {j.duplicates.map((d, i) => (
                       <li key={d.id}>
-                        <Link className="hover:underline" to={`/jobs/${d.id}`}>{d.source}</Link>
+                        <Link className="hover:underline" to={`/jobs/${d.id}`}>{isAdmin ? d.source : `Another listing ${i + 1}`}</Link>
                       </li>
                     ))}
                   </ul>
