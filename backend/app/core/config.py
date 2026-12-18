@@ -70,10 +70,11 @@ class Settings(BaseSettings):
 
     # ------------------------------------------------------------------ accounts (multi-user)
     # Email delivery for verification / password reset / reminders.
-    # console: log the link (development); resend / brevo: HTTPS API (works on Render free, which
+    # console: log the link (development); resend / brevo / gmail_script: HTTPS (works on Render free, which
     # blocks SMTP ports); smtp: any SMTP server (paid hosts only).
-    EMAIL_PROVIDER: Literal["console", "resend", "brevo", "smtp", "none"] = "console"
-    EMAIL_API_KEY: SecretStr = SecretStr("")
+    EMAIL_PROVIDER: Literal["console", "resend", "brevo", "gmail_script", "smtp", "none"] = "console"
+    EMAIL_API_KEY: SecretStr = SecretStr("")  # gmail_script: the shared secret saved in the script
+    EMAIL_SCRIPT_URL: str = ""  # gmail_script: the Apps Script web app URL (ends in /exec)
     EMAIL_FROM: str = ""  # e.g. "ApplyFlow <no-reply@yourdomain.com>"
     # Unverified accounts can sign in and browse, but AI features stay locked until the email is verified.
     REQUIRE_VERIFIED_EMAIL_FOR_AI: bool = True

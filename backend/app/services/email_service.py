@@ -4,6 +4,9 @@ Providers (``EMAIL_PROVIDER``):
 * ``console`` - development: the message is logged and kept in :data:`OUTBOX` (used by tests).
 * ``resend``  - https://resend.com HTTPS API (free tier: 3,000 emails/month, 100/day).
 * ``brevo``   - https://brevo.com HTTPS API (free tier: 300 emails/day).
+* ``gmail_script`` - a Google Apps Script web app that sends through a Gmail account
+  (free, no domain or phone needed, ~100 recipients/day). Set ``EMAIL_SCRIPT_URL`` to the web app URL
+  and ``EMAIL_API_KEY`` to the shared secret saved in the script. See docs/gmail-apps-script.md.
 * ``smtp``    - any SMTP server. Not usable on Render's free plan, which blocks SMTP ports.
 * ``none``    - email disabled.
 """
@@ -40,6 +43,8 @@ def email_configured() -> bool:
         return True
     if s.EMAIL_PROVIDER in ("resend", "brevo"):
         return bool(s.EMAIL_API_KEY.get_secret_value() and s.EMAIL_FROM)
+    if s.EMAIL_PROVIDER == "gmail_script":
+        return bool(s.EMAIL_API_KEY.get_secret_value() and s.EMAIL_SCRIPT_URL)
     if s.EMAIL_PROVIDER == "smtp":
         return bool(s.SMTP_HOST and (s.EMAIL_FROM or s.SMTP_FROM))
     return False
@@ -81,6 +86,8 @@ def send_email(to: str, subject: str, text: str, transport: httpx.BaseTransport 
                 smtp.send_message(msg)
             return True
         key = s.EMAIL_API_KEY.get_secret_value()
+        if provider == "gmail_script":
+            return _send_via_gmail_script(key, sender, to, subject, text, transport)
         with httpx.Client(timeout=15, transport=transport) as client:
             if provider == "resend":
                 resp = client.post(
@@ -107,3 +114,28 @@ def send_email(to: str, subject: str, text: str, transport: httpx.BaseTransport 
     except (OSError, smtplib.SMTPException, httpx.HTTPError) as exc:
         logger.warning("Email delivery failed", extra={"provider": provider, "error": type(exc).__name__})
         return False
+
+
+def _send_via_gmail_script(
+    secret: str, sender: str, to: str, subject: str, text: str, transport: httpx.BaseTransport | None
+) -> bool:
+    """POST to the Apps Script web app. Google answers with a 302 to the script's output, so follow it."""
+    s = get_settings()
+    name, _address = _split_sender(sender) if sender else ("", "")
+    # Apps Script web apps redirect POST -> GET on script.googleusercontent.com, so redirects must be followed.
+    with httpx.Client(timeout=30, transport=transport, follow_redirects=True) as client:
+        resp = client.post(
+            s.EMAIL_SCRIPT_URL,
+            json={"secret": secret, "to": to, "subject": subject, "text": text, "name": name or s.APP_NAME},
+        )
+    try:
+        body = resp.json()
+    except ValueError:
+        body = {}
+    if resp.status_code >= 300 or not body.get("ok"):
+        logger.warning(
+            "Email script rejected the message",
+            extra={"provider": "gmail_script", "status": resp.status_code, "error": str(body.get("error", ""))[:120]},
+        )
+        return False
+    return True

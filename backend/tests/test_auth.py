@@ -375,3 +375,35 @@ def test_dev_mode_on_localhost_keeps_first_user_admin(monkeypatch) -> None:  # t
             assert c.get("/docs").status_code == 200
     finally:
         get_settings.cache_clear()
+
+
+def test_gmail_script_provider_posts_secret_and_follows_redirect(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import json as _json
+
+    import httpx
+    from pydantic import SecretStr
+
+    from app.services.email_service import email_configured, send_email
+
+    s = get_settings()
+    monkeypatch.setattr(s, "EMAIL_PROVIDER", "gmail_script")
+    monkeypatch.setattr(s, "EMAIL_SCRIPT_URL", "https://script.google.com/macros/s/abc/exec")
+    monkeypatch.setattr(s, "EMAIL_API_KEY", SecretStr(""))
+    assert not email_configured()
+    monkeypatch.setattr(s, "EMAIL_API_KEY", SecretStr("s3cret"))
+    monkeypatch.setattr(s, "EMAIL_FROM", "ApplyFlow <me@gmail.com>")
+    assert email_configured()
+
+    seen: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "script.google.com":
+            seen.append(_json.loads(request.content))
+            return httpx.Response(302, headers={"Location": "https://script.googleusercontent.com/echo?x=1"})
+        return httpx.Response(200, json={"ok": seen[-1]["secret"] == "s3cret"})
+
+    assert send_email("u@example.com", "Confirm", "link", transport=httpx.MockTransport(handler))
+    assert seen[-1]["to"] == "u@example.com" and seen[-1]["name"] == "ApplyFlow" and "Confirm" in seen[-1]["subject"]
+
+    monkeypatch.setattr(s, "EMAIL_API_KEY", SecretStr("wrong"))
+    assert not send_email("u@example.com", "Confirm", "link", transport=httpx.MockTransport(handler))

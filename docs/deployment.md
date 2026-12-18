@@ -13,7 +13,7 @@ Free tiers change, so check each provider's pricing page before relying on a lim
 | Database | **Neon** PostgreSQL | About 0.5 GB storage; suspends when idle and resumes on the next query. Use the **pooled** connection string with `?sslmode=require`. |
 | Scheduled jobs | **cron-job.org** | Calls `/api/v1/cron/sync` and `/api/v1/cron/reminders` because the in-process scheduler can't run while Render sleeps. |
 | CV files | **Cloudflare R2** | 10 GB storage and no egress fees on the free tier. Any S3-compatible storage works (`STORAGE_BACKEND=s3`). |
-| Email | **Resend** (3,000/month, 100/day) or **Brevo** (300/day) | For confirmation links, password resets and opt-in reminder emails. Resend needs a domain you own for sending to anyone other than yourself. |
+| Email | **Resend** (3,000/month, 100/day) or **Brevo** (300/day) | For confirmation links, password resets and opt-in reminder emails. Resend needs a domain you own for sending to anyone other than yourself. With no domain, use **Gmail via Apps Script** (~100/day, see [gmail-apps-script.md](gmail-apps-script.md)). |
 | AI | **Groq** | Free tier with per-minute and per-day limits shared by **all** users of your key. `AI_DAILY_LIMIT_PER_USER` keeps one person from using it all; when Groq or the limit says no, ApplyFlow falls back to its built-in templates. |
 
 ### Step by step
@@ -51,7 +51,7 @@ Free tiers change, so check each provider's pricing page before relying on a lim
 | `FRONTEND_URL` | The exact frontend URL | CORS and links in emails. |
 | `ADMIN_EMAILS` | Your email(s) | These accounts get the Admin page: users, AI limits, sources, syncs. Existing accounts are promoted on the next start. |
 | `ALLOW_SIGNUPS` | `true` | `false` closes registration to everyone except `ADMIN_EMAILS`. |
-| `EMAIL_PROVIDER` | `resend` or `brevo` | `console` only logs emails (development); `smtp` for hosts that allow SMTP. |
+| `EMAIL_PROVIDER` | `resend`, `brevo` or `gmail_script` | `console` only logs emails (development); `smtp` for hosts that allow SMTP. |
 | `REQUIRE_VERIFIED_EMAIL_FOR_AI` | `true` | Unconfirmed accounts can use everything except AI, which protects your AI quota from throwaway sign-ups. |
 | `AI_DAILY_LIMIT_PER_USER` | e.g. `20` | Per user per UTC day; admins can set a custom limit (or 0 = unlimited) per user. |
 | `STORAGE_BACKEND` | `s3` on hosts without a disk | `local` keeps files in `STORAGE_DIR` (fine for Docker with a volume). |
