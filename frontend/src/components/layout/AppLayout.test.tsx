@@ -15,7 +15,7 @@ describe('navigation', () => {
     renderWithProviders(<App />)
     const nav = (await screen.findAllByRole('navigation', { name: 'Main' }))[0]
     for (const item of [...NAV, ADMIN_NAV]) expect(within(nav).getByRole('link', { name: new RegExp(item.label) })).toHaveAttribute('href', item.to)
-    expect(NAV).toHaveLength(14)
+    expect(NAV).toHaveLength(15)
   })
 
   it('hides admin pages and catalog sync from regular users', async () => {

@@ -1,6 +1,6 @@
 import { ExternalLink, Filter, RefreshCw, Save, Search, Trash2, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 
 import { JobCard } from '@/components/JobCard'
 import { PageHeader, Pagination } from '@/components/common'
@@ -268,6 +268,10 @@ export default function JobsPage() {
                 ))}
               </div>
             ))}
+            <p className="text-xs text-muted-foreground">
+              Looking for a specific employer? The <Link to="/companies" className="font-medium text-primary underline">Company Directory</Link> lists
+              BD software companies, banks and telecoms with their careers pages.
+            </p>
           </nav>
           {jobs.isLoading ? (
             <LoadingState rows={5} label="Loading jobs" />

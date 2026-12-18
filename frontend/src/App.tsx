@@ -15,6 +15,7 @@ const PrivacyPage = lazy(() => import('@/pages/Legal').then((m) => ({ default: m
 const TermsPage = lazy(() => import('@/pages/Legal').then((m) => ({ default: m.TermsPage })))
 const AnswersPage = lazy(() => import('@/pages/Answers'))
 const AutomationPage = lazy(() => import('@/pages/Automation'))
+const CompaniesPage = lazy(() => import('@/pages/Companies'))
 const CoverLettersPage = lazy(() => import('@/pages/CoverLetters'))
 const JobDetailPage = lazy(() => import('@/pages/JobDetail'))
 const JobsPage = lazy(() => import('@/pages/Jobs'))
@@ -59,6 +60,7 @@ export default function App() {
         <Route index element={<DashboardPage />} />
         <Route path="jobs" element={page('jobs', <JobsPage />)} />
         <Route path="jobs/:id" element={page('jobs/:id', <JobDetailPage />)} />
+        <Route path="companies" element={page('companies', <CompaniesPage />)} />
         <Route path="matches" element={page('matches', <MatchesPage />)} />
         <Route path="applications" element={page('applications', <TrackerPage />)} />
         <Route path="resumes" element={page('resumes', <ResumesPage />)} />
