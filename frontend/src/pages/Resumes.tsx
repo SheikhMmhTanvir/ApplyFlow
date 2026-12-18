@@ -1,7 +1,8 @@
-import { Download, FileUp, RefreshCw, Star, Trash2, UserRoundCheck } from 'lucide-react'
+import { Download, FileUp, RefreshCw, Save, Star, Trash2, UserRoundCheck } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
 import { PageHeader, SkillChips } from '@/components/common'
+import { cleanSections, ResumeSectionsEditor, type Sections, sectionsFrom } from '@/components/ResumeSectionsEditor'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -26,64 +27,103 @@ function ParsedEditor({ resume }: { resume: ResumeDetail }) {
   const [name, setName] = useState(contact.name ?? '')
   const [email, setEmail] = useState(contact.email ?? '')
   const [phone, setPhone] = useState(contact.phone ?? '')
+  const [linkedin, setLinkedin] = useState(contact.linkedin_url ?? '')
+  const [github, setGithub] = useState(contact.github_url ?? '')
   const [cgpa, setCgpa] = useState((data.cgpa as string) ?? '')
-  const [sections, setSections] = useState(
-    JSON.stringify({ education: data.education ?? [], experience: data.experience ?? [], projects: data.projects ?? [], certifications: data.certifications ?? [] }, null, 2),
-  )
-  const [jsonError, setJsonError] = useState('')
+  const [summary, setSummary] = useState((data.summary as string) ?? '')
+  const [sections, setSections] = useState<Sections>(() => sectionsFrom(data))
+  const [dirty, setDirty] = useState(false)
   const [confirmOverwrite, setConfirmOverwrite] = useState(false)
 
-  useEffect(() => setJsonError(''), [sections])
-
-  const save = () => {
-    let parsedSections: Record<string, unknown>
-    try {
-      parsedSections = JSON.parse(sections)
-    } catch {
-      setJsonError('Sections must be valid JSON')
-      return
+  const edit =
+    <T,>(set: (v: T) => void) =>
+    (v: T) => {
+      set(v)
+      setDirty(true)
     }
-    update.mutate({
-      id: resume.id,
-      parsed_data: { ...data, ...parsedSections, skills: splitList(skills), cgpa, contact: { ...contact, name, email, phone } },
-    })
+
+  const parsedData = () => ({
+    ...data,
+    ...cleanSections(sections),
+    summary: summary.trim(),
+    skills: splitList(skills),
+    cgpa: cgpa.trim(),
+    contact: { ...contact, name: name.trim(), email: email.trim(), phone: phone.trim(), linkedin_url: linkedin.trim(), github_url: github.trim() },
+  })
+
+  const save = () => update.mutate({ id: resume.id, parsed_data: parsedData() }, { onSuccess: () => setDirty(false) })
+
+  // Applying always uses what is on screen: unsaved corrections are saved first, so the
+  // profile never gets the old values.
+  const applyToProfile = (overwrite: boolean) => {
+    const run = () =>
+      apply.mutate(
+        { id: resume.id, overwrite },
+        {
+          onSuccess: (r) => {
+            if (r.rescoring) toast.info('Job match scores are being updated in the background. This can take a minute.')
+          },
+          onSettled: () => setConfirmOverwrite(false),
+        },
+      )
+    if (!dirty) return run()
+    update.mutate(
+      { id: resume.id, parsed_data: parsedData() },
+      {
+        onSuccess: () => {
+          setDirty(false)
+          run()
+        },
+        onError: () => setConfirmOverwrite(false),
+      },
+    )
   }
+  const busy = update.isPending || apply.isPending
 
   if (resume.parse_status !== 'parsed') {
     return <p className="rounded-md bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">{resume.parse_error || 'No parsed data available.'}</p>
   }
   return (
-    <div className="grid gap-4">
-      <p className="text-sm text-muted-foreground">Review and correct what was extracted. Only text found in your file is shown here; nothing is invented.</p>
+    <div className="grid gap-5">
+      <p className="text-sm text-muted-foreground">
+        Check what was read from your resume and fix anything that is wrong. Only text found in your file is shown here; nothing is invented. Then copy it into your profile with the buttons at the bottom.
+      </p>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Name" htmlFor="p-name"><Input id="p-name" value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        <Field label="Email" htmlFor="p-email"><Input id="p-email" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
-        <Field label="Phone" htmlFor="p-phone"><Input id="p-phone" value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
-        <Field label="CGPA (exactly as on your CV)" htmlFor="p-cgpa"><Input id="p-cgpa" value={cgpa} onChange={(e) => setCgpa(e.target.value)} /></Field>
+        <Field label="Name" htmlFor="p-name"><Input id="p-name" value={name} onChange={(e) => edit(setName)(e.target.value)} /></Field>
+        <Field label="Email" htmlFor="p-email"><Input id="p-email" value={email} onChange={(e) => edit(setEmail)(e.target.value)} /></Field>
+        <Field label="Phone" htmlFor="p-phone"><Input id="p-phone" value={phone} onChange={(e) => edit(setPhone)(e.target.value)} /></Field>
+        <Field label="CGPA (exactly as on your CV)" htmlFor="p-cgpa"><Input id="p-cgpa" value={cgpa} onChange={(e) => edit(setCgpa)(e.target.value)} /></Field>
+        <Field label="LinkedIn" htmlFor="p-linkedin"><Input id="p-linkedin" value={linkedin} placeholder="https://linkedin.com/in/..." onChange={(e) => edit(setLinkedin)(e.target.value)} /></Field>
+        <Field label="GitHub" htmlFor="p-github"><Input id="p-github" value={github} placeholder="https://github.com/..." onChange={(e) => edit(setGithub)(e.target.value)} /></Field>
       </div>
+      <Field label="Summary" htmlFor="p-summary">
+        <Textarea id="p-summary" rows={3} value={summary} onChange={(e) => edit(setSummary)(e.target.value)} />
+      </Field>
       <Field label="Skills" htmlFor="p-skills" hint="Comma separated. Remove anything you do not actually have.">
-        <Textarea id="p-skills" rows={3} value={skills} onChange={(e) => setSkills(e.target.value)} />
+        <Textarea id="p-skills" rows={3} value={skills} onChange={(e) => edit(setSkills)(e.target.value)} />
       </Field>
       <SkillChips skills={splitList(skills)} />
-      <Field label="Education, experience, projects, certifications (JSON)" htmlFor="p-sections" error={jsonError}>
-        <Textarea id="p-sections" rows={14} className="font-mono text-xs" value={sections} onChange={(e) => setSections(e.target.value)} />
-      </Field>
-      <div className="flex flex-wrap gap-2">
-        <Button onClick={save} loading={update.isPending}>Save corrections</Button>
-        <Button variant="outline" onClick={() => apply.mutate({ id: resume.id, overwrite: false })} loading={apply.isPending}>
+      <ResumeSectionsEditor value={sections} onChange={edit(setSections)} />
+      <div className="sticky bottom-0 -mx-1 flex flex-wrap items-center gap-2 border-t bg-card/95 px-1 py-3 backdrop-blur">
+        <Button onClick={save} loading={update.isPending && !apply.isPending} disabled={busy || !dirty}>
+          <Save /> {dirty ? 'Save corrections' : 'Saved'}
+        </Button>
+        <Button variant="outline" onClick={() => applyToProfile(false)} loading={apply.isPending && !confirmOverwrite} disabled={busy}>
           <UserRoundCheck /> Fill empty profile fields
         </Button>
-        <Button variant="outline" onClick={() => setConfirmOverwrite(true)}>Replace profile data</Button>
+        <Button variant="outline" onClick={() => setConfirmOverwrite(true)} disabled={busy}>
+          Replace profile data
+        </Button>
       </div>
       <ConfirmDialog
         open={confirmOverwrite}
         onOpenChange={setConfirmOverwrite}
         title="Replace profile data?"
-        description="Profile fields that this resume contains will be overwritten with the parsed values. Skills are merged. Save your corrections first."
+        description="Your profile's name, contact details, education, experience, projects and certifications will be replaced with the values shown here (empty values are skipped). Skills are merged, not replaced."
         confirmLabel="Replace"
         destructive
-        loading={apply.isPending}
-        onConfirm={() => apply.mutate({ id: resume.id, overwrite: true }, { onSettled: () => setConfirmOverwrite(false) })}
+        loading={busy}
+        onConfirm={() => applyToProfile(true)}
       />
     </div>
   )
@@ -144,7 +184,7 @@ export default function ResumesPage() {
       ) : !resumes.data?.length ? (
         <EmptyState title="No resumes uploaded" description={`Upload a PDF or DOCX (max ${MAX_MB} MB). Scanned image-only PDFs cannot be read because OCR is not included.`} />
       ) : (
-        <div className="grid gap-6 lg:grid-cols-[340px_1fr]">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[340px_minmax(0,1fr)]">
           <div className="grid content-start gap-2">
             {resumes.data.map((r) => (
               <button

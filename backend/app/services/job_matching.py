@@ -327,7 +327,15 @@ def match_job(
     profile: CandidateProfile | None = None,
     cand: CandidateSnapshot | None = None,
     weights: dict[str, float] | None = None,
+    *,
+    existing: dict[uuid.UUID, JobMatch] | None = None,
+    flush: bool = True,
 ) -> JobMatch:
+    """Score one job for one user and store the result.
+
+    ``existing`` (job id -> match row, prefetched by :func:`match_jobs`) avoids one
+    SELECT per job; ``flush=False`` lets a batch write all its rows in one flush.
+    """
     profile = profile or get_profile(db)
     cand = cand or snapshot_from_profile(profile)
     weights = weights or normalize_weights(get_setting(db, "match_weights", profile.id))
@@ -345,11 +353,14 @@ def match_job(
         description=job.description,
         weights=weights,
     )
-    m = _get_or_create_match(db, job.id, profile.id)
+    m = existing.get(job.id) if existing is not None else None
+    if m is None:
+        m = _get_or_create_match(db, job.id, profile.id)
     m.overall_score, m.skill_score, m.title_score = r.overall, r.skill, r.title
     m.location_score, m.experience_score = r.location, r.experience
     m.weights, m.details = r.weights, r.details()
-    db.flush()
+    if flush:
+        db.flush()
     return m
 
 
@@ -374,8 +385,14 @@ def match_jobs(db: Session, job_ids: list[uuid.UUID] | None = None, *, notify_ne
     for start in range(0, len(all_ids), MATCH_BATCH_SIZE):
         chunk = all_ids[start : start + MATCH_BATCH_SIZE]
         jobs = db.scalars(select(Job).where(Job.id.in_(chunk)).options(defer(Job.raw)).order_by(Job.id)).all()
+        # One query for the batch's existing match rows instead of one per job: on a
+        # remote database (Neon) the per-job round trips made a full re-score of a few
+        # thousand jobs take minutes, so "apply resume to profile" seemed to hang.
+        existing = {
+            m.job_id: m for m in db.scalars(select(JobMatch).where(JobMatch.profile_id == profile.id, JobMatch.job_id.in_(chunk))).all()
+        }
         for job in jobs:
-            m = match_job(db, job, profile, cand, weights)
+            m = match_job(db, job, profile, cand, weights, existing=existing, flush=False)
             count += 1
             if notify_new and profile_ready and not m.notified and m.overall_score >= threshold:
                 notify(

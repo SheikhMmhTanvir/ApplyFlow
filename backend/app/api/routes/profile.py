@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, BackgroundTasks
 
 from app.api.dependencies import DbSession
 from app.schemas.profile import ProfileOut, ProfileUpdate
-from app.services.job_matching import match_jobs
 from app.services.profile_service import get_profile, to_profile_out, update_profile
 
 router = APIRouter(prefix="/profile", tags=["profile"])
@@ -18,17 +17,25 @@ def read_profile(db: DbSession) -> ProfileOut:
 
 
 @router.put("", response_model=ProfileOut)
-def put_profile(payload: ProfileUpdate, db: DbSession) -> ProfileOut:
+def put_profile(payload: ProfileUpdate, db: DbSession, background: BackgroundTasks) -> ProfileOut:
     profile = update_profile(db, payload)
-    rescore_if_ready(db, profile)
+    rescore_if_ready(db, profile, background)
     return to_profile_out(profile)
 
 
-def rescore_if_ready(db: DbSession, profile) -> None:  # type: ignore[no-untyped-def]
+def rescore_if_ready(db: DbSession, profile, background: BackgroundTasks) -> bool:  # type: ignore[no-untyped-def]
     """Re-score the catalog after a profile change, so match scores never sit at "n/a".
 
+    The profile is committed first and the re-score runs after the response is sent:
+    scoring thousands of jobs inside the request made the page spin until it timed out.
     Skipped until the profile has skills or preferred titles (scores would be meaningless).
+    Returns whether a re-score was scheduled.
     """
-    if profile.skills or profile.preferred_job_titles:
-        match_jobs(db, profile_id=profile.id, notify_new=False)
-        db.commit()
+    from app.services.rescore import mark_pending, profile_is_ready, rescore_profile
+
+    db.commit()
+    if not profile_is_ready(profile):
+        return False
+    mark_pending(profile.id)
+    background.add_task(rescore_profile, profile.id)
+    return True
