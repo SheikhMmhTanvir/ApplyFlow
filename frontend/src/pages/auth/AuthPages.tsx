@@ -78,7 +78,9 @@ export function RegisterPage() {
   const config = usePublicConfig()
   const register = useRegister()
   const navigate = useNavigate()
-  const [email, setEmail] = useState('')
+  const [params] = useSearchParams()
+  // The landing page's hero form passes the visitor's email along, so they don't type it twice.
+  const [email, setEmail] = useState(() => (params.get('email') ?? '').slice(0, 254))
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [accept, setAccept] = useState(false)

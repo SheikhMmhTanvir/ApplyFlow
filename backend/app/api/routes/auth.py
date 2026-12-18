@@ -4,18 +4,21 @@ from __future__ import annotations
 
 import time
 from collections import defaultdict, deque
+from datetime import timedelta
 from typing import Any
 
 from fastapi import APIRouter, Request, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.api.dependencies import CurrentPrincipal, SystemDb
 from app.core.client_ip import client_ip
 from app.core.config import get_settings
 from app.core.exceptions import RateLimitedError
 from app.core.tenancy import system_scope
-from app.models import User
+from app.database.base import utcnow
+from app.models import Job, JobSource, User
+from app.models.enums import SourceType
 from app.services import auth_service as svc
 from app.services.email_service import email_configured
 
@@ -128,6 +131,76 @@ def public_config() -> dict[str, Any]:
         "ai_daily_limit": s.AI_DAILY_LIMIT_PER_USER,
         "storage": s.STORAGE_BACKEND,
     }
+
+
+# The landing page shows real catalog numbers and a few of the newest jobs. Demo jobs, duplicates and
+# closed jobs are left out. Answers are cached briefly so a busy landing page doesn't load the database.
+_PUBLIC_CACHE_SECONDS = 300
+_public_cache: dict[str, tuple[float, Any]] = {}
+
+
+def _cached(key: str, build: Any) -> Any:
+    hit = _public_cache.get(key)
+    now = time.monotonic()
+    if hit and now - hit[0] < _PUBLIC_CACHE_SECONDS:
+        return hit[1]
+    value = build()
+    _public_cache[key] = (now, value)
+    return value
+
+
+def _public_jobs_filter() -> list[Any]:
+    return [Job.is_active.is_(True), Job.duplicate_of_id.is_(None), JobSource.source_type != SourceType.DEMO]
+
+
+@router.get("/public/stats")
+def public_stats(db: SystemDb) -> dict[str, Any]:
+    def build() -> dict[str, Any]:
+        base = select(Job).join(JobSource, Job.source_id == JobSource.id).where(*_public_jobs_filter()).subquery()
+        week_ago = utcnow() - timedelta(days=7)
+        return {
+            "active_jobs": db.scalar(select(func.count()).select_from(base)) or 0,
+            "companies": db.scalar(select(func.count(func.distinct(base.c.company))).where(base.c.company != "")) or 0,
+            "new_this_week": db.scalar(select(func.count()).select_from(base).where(base.c.first_discovered_at >= week_ago)) or 0,
+            "sources": db.scalar(
+                select(func.count()).select_from(JobSource).where(JobSource.enabled.is_(True), JobSource.source_type != SourceType.DEMO)
+            )
+            or 0,
+        }
+
+    return _cached("stats", build)
+
+
+@router.get("/public/latest-jobs")
+def public_latest_jobs(db: SystemDb) -> dict[str, Any]:
+    """A teaser of the newest jobs: no description or apply link, those need an account."""
+
+    def build() -> dict[str, Any]:
+        rows = db.scalars(
+            select(Job)
+            .join(JobSource, Job.source_id == JobSource.id)
+            .where(*_public_jobs_filter())
+            .order_by(Job.first_discovered_at.desc(), Job.posted_at.desc())
+            .limit(8)
+        ).all()
+        return {
+            "items": [
+                {
+                    "title": j.title,
+                    "company": j.company,
+                    "location": j.location,
+                    "remote_type": j.remote_type.value,
+                    "employment_type": j.employment_type.value,
+                    "experience_level": j.experience_level.value,
+                    "posted_at": j.posted_at.isoformat() if j.posted_at else None,
+                    "discovered_at": j.first_discovered_at.isoformat() if j.first_discovered_at else None,
+                    "skills": [js.skill.name for js in j.skills if js.is_required][:4],
+                }
+                for j in rows
+            ]
+        }
+
+    return _cached("latest", build)
 
 
 @router.post("/auth/register", status_code=status.HTTP_201_CREATED)

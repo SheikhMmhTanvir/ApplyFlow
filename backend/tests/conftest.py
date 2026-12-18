@@ -47,6 +47,9 @@ def fresh_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setenv("DATABASE_URL", TEST_DATABASE_URL or f"sqlite:///{tmp_path}/test.db")
     monkeypatch.setenv("STORAGE_DIR", str(tmp_path / "storage"))
     get_settings.cache_clear()
+    from app.api.routes import auth as auth_routes
+
+    auth_routes._public_cache.clear()
     engine = configure_engine(get_settings().DATABASE_URL)
     import app.models  # noqa: F401
 

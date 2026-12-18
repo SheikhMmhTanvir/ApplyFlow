@@ -1,11 +1,12 @@
 import { lazy, Suspense } from 'react'
-import { Route, Routes } from 'react-router-dom'
+import { Route, Routes, useLocation } from 'react-router-dom'
 
 import { AppLayout } from '@/components/layout/AppLayout'
 import { LoadingState } from '@/components/ui/states'
-import { RequireAdmin, RequireAuth } from '@/lib/auth'
+import { RequireAdmin, RequireAuth, useAuth } from '@/lib/auth'
 import { ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage, VerifyEmailPage } from '@/pages/auth/AuthPages'
 import DashboardPage from '@/pages/Dashboard'
+import LandingPage from '@/pages/Landing'
 
 const AccountPage = lazy(() => import('@/pages/Account'))
 const AdminPage = lazy(() => import('@/pages/Admin'))
@@ -30,10 +31,19 @@ const TrackerPage = lazy(() => import('@/pages/Tracker'))
 // keeping the previous page interactive under a new URL.
 const page = (key: string, el: React.ReactNode) => <Suspense key={key} fallback={<LoadingState rows={4} />}>{el}</Suspense>
 
+/** Signed-out visitors to "/" see the landing page; every other app page asks them to sign in. */
+function SignedInApp() {
+  const { user, isLoading } = useAuth()
+  const { pathname } = useLocation()
+  if (!isLoading && !user && pathname === '/') return <LandingPage />
+  return <RequireAuth><AppLayout /></RequireAuth>
+}
+
 export default function App() {
   return (
     <Routes>
       {/* Public pages */}
+      <Route path="about" element={<LandingPage />} />
       <Route path="login" element={<LoginPage />} />
       <Route path="register" element={<RegisterPage />} />
       <Route path="forgot-password" element={<ForgotPasswordPage />} />
@@ -42,7 +52,7 @@ export default function App() {
       <Route path="privacy" element={page('privacy', <PrivacyPage />)} />
       <Route path="terms" element={page('terms', <TermsPage />)} />
       {/* Everything else needs a signed-in user */}
-      <Route element={<RequireAuth><AppLayout /></RequireAuth>}>
+      <Route element={<SignedInApp />}>
         <Route index element={<DashboardPage />} />
         <Route path="jobs" element={page('jobs', <JobsPage />)} />
         <Route path="jobs/:id" element={page('jobs/:id', <JobDetailPage />)} />
