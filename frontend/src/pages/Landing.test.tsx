@@ -6,7 +6,10 @@ import App from '@/App'
 import { baseRoutes } from '@/test/fixtures'
 import { mockApi, renderWithProviders } from '@/test/utils'
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  localStorage.clear()
+})
 
 const signedOut = () => new Response(JSON.stringify({ error: { code: 'not_authenticated', message: 'Please sign in.' } }), { status: 401 })
 const job = (title: string) => ({
@@ -52,6 +55,20 @@ describe('landing page', () => {
     mockApi({ ...baseRoutes, '/auth/me': signedOut })
     renderWithProviders(<App />, { route: '/applications' })
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+  })
+
+  it('shows the landing page at once while a sleeping API is still answering', async () => {
+    mockApi({ ...baseRoutes, '/auth/me': () => new Promise(() => {}) })
+    renderWithProviders(<App />, { route: '/' })
+    expect(await screen.findByRole('heading', { level: 1, name: /Find your next tech job/ })).toBeInTheDocument()
+  })
+
+  it('waits for the API instead when this device was signed in before', async () => {
+    localStorage.setItem('applyflow-signed-in', '1')
+    mockApi({ ...baseRoutes, '/auth/me': () => new Promise(() => {}) })
+    renderWithProviders(<App />, { route: '/' })
+    await new Promise((r) => setTimeout(r, 50))
+    expect(screen.queryByRole('heading', { level: 1, name: /Find your next tech job/ })).not.toBeInTheDocument()
   })
 
   it('shows signed-in users their dashboard at the root', async () => {

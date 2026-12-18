@@ -3,7 +3,7 @@ import { Route, Routes, useLocation } from 'react-router-dom'
 
 import { AppLayout } from '@/components/layout/AppLayout'
 import { LoadingState } from '@/components/ui/states'
-import { RequireAdmin, RequireAuth, useAuth } from '@/lib/auth'
+import { probablySignedIn, RequireAdmin, RequireAuth, useAuth } from '@/lib/auth'
 import { ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage, VerifyEmailPage } from '@/pages/auth/AuthPages'
 import DashboardPage from '@/pages/Dashboard'
 import LandingPage from '@/pages/Landing'
@@ -31,11 +31,14 @@ const TrackerPage = lazy(() => import('@/pages/Tracker'))
 // keeping the previous page interactive under a new URL.
 const page = (key: string, el: React.ReactNode) => <Suspense key={key} fallback={<LoadingState rows={4} />}>{el}</Suspense>
 
-/** Signed-out visitors to "/" see the landing page; every other app page asks them to sign in. */
+/**
+ * Signed-out visitors to "/" see the landing page; every other app page asks them to sign in.
+ * A first-time visitor sees it at once, without waiting for the API to say they aren't signed in.
+ */
 function SignedInApp() {
   const { user, isLoading } = useAuth()
   const { pathname } = useLocation()
-  if (!isLoading && !user && pathname === '/') return <LandingPage />
+  if (pathname === '/' && !user && (!isLoading || !probablySignedIn())) return <LandingPage />
   return <RequireAuth><AppLayout /></RequireAuth>
 }
 
