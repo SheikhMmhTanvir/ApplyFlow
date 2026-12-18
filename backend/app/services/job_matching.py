@@ -17,7 +17,7 @@ from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from app.core.config import DEFAULT_WEIGHTS
 from app.core.logging import get_logger
@@ -286,6 +286,9 @@ def compute_match(
     )
 
 
+MATCH_BATCH_SIZE = 200
+
+
 def _get_or_create_match(db: Session, job_id: uuid.UUID, profile_id: uuid.UUID) -> JobMatch:
     """Return this user's match row for a job, creating it if needed.
 
@@ -358,28 +361,39 @@ def match_jobs(db: Session, job_ids: list[uuid.UUID] | None = None, *, notify_ne
     cand = snapshot_from_profile(profile)
     weights = normalize_weights(get_setting(db, "match_weights", profile.id))
     threshold = float(get_setting(db, "match_threshold", profile.id) or 60)
-    stmt = select(Job).where(Job.is_active.is_(True), Job.duplicate_of_id.is_(None))
+    ids_stmt = select(Job.id).where(Job.is_active.is_(True), Job.duplicate_of_id.is_(None))
     if job_ids is not None:
-        stmt = stmt.where(Job.id.in_(job_ids))
+        ids_stmt = ids_stmt.where(Job.id.in_(job_ids))
     # A fixed order means two overlapping runs for one user insert match rows in the same
     # order, so on PostgreSQL one simply waits for the other instead of deadlocking.
-    stmt = stmt.order_by(Job.id)
+    all_ids = list(db.scalars(ids_stmt.order_by(Job.id)).all())
     count = 0
     profile_ready = bool(cand.skills or cand.preferred_titles)
-    for job in db.scalars(stmt).all():
-        m = match_job(db, job, profile, cand, weights)
-        count += 1
-        if notify_new and profile_ready and not m.notified and m.overall_score >= threshold:
-            notify(
-                db,
-                NotificationKind.NEW_MATCH,
-                f"New match: {job.title} at {job.company} ({m.overall_score:.0f})",
-                m.details.get("explanation", ""),
-                link=f"/jobs/{job.id}",
-                dedupe_key=f"match:{job.id}",
-                profile_id=profile.id,
-            )
-            m.notified = True
+    # Score in batches and drop each batch from the session afterwards: loading the whole
+    # catalog (thousands of jobs with descriptions) at once ran a 512 MB server out of memory.
+    for start in range(0, len(all_ids), MATCH_BATCH_SIZE):
+        chunk = all_ids[start : start + MATCH_BATCH_SIZE]
+        jobs = db.scalars(select(Job).where(Job.id.in_(chunk)).options(defer(Job.raw)).order_by(Job.id)).all()
+        for job in jobs:
+            m = match_job(db, job, profile, cand, weights)
+            count += 1
+            if notify_new and profile_ready and not m.notified and m.overall_score >= threshold:
+                notify(
+                    db,
+                    NotificationKind.NEW_MATCH,
+                    f"New match: {job.title} at {job.company} ({m.overall_score:.0f})",
+                    m.details.get("explanation", ""),
+                    link=f"/jobs/{job.id}",
+                    dedupe_key=f"match:{job.id}",
+                    profile_id=profile.id,
+                )
+                m.notified = True
+        db.commit()
+        for job in jobs:
+            if job in db:
+                db.expunge(job)  # cascades to its JobSkill rows
+        for obj in [o for o in db.identity_map.values() if isinstance(o, JobMatch)]:
+            db.expunge(obj)
     db.commit()
     return count
 
