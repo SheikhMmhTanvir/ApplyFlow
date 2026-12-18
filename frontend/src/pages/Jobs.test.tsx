@@ -75,7 +75,7 @@ describe('Job Discovery page', () => {
     await screen.findByTestId('job-card')
     const nav = screen.getByRole('navigation', { name: 'Search other job sites' })
     const bdjobs = Array.from(nav.querySelectorAll('a')).find((a) => a.textContent?.includes('Bdjobs'))!
-    expect(bdjobs).toHaveAttribute('href', 'https://jobs.bdjobs.com/jobsearch.asp?txtsearch=Django')
+    expect(bdjobs).toHaveAttribute('href', 'https://bdjobs.com/h/jobs?fcatId=8&txtsearch=Django')
     expect(bdjobs).toHaveAttribute('target', '_blank')
     expect(bdjobs).toHaveAttribute('rel', 'noopener noreferrer')
   })
