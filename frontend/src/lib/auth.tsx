@@ -29,11 +29,35 @@ export interface PublicConfig {
 
 export const authKeys = { me: ['auth', 'me'] as const, config: ['public', 'config'] as const }
 
+/**
+ * Remembers on this device whether someone was signed in, so the landing page can show at once for
+ * visitors instead of waiting for the API (a sleeping free-tier server can take close to a minute).
+ */
+const SIGNED_IN_HINT = 'applyflow-signed-in'
+function rememberSignedIn(user: User | null) {
+  try {
+    if (user) localStorage.setItem(SIGNED_IN_HINT, '1')
+    else localStorage.removeItem(SIGNED_IN_HINT)
+  } catch { /* storage blocked: the hint is only an optimisation */ }
+}
+export function probablySignedIn(): boolean {
+  try {
+    return localStorage.getItem(SIGNED_IN_HINT) === '1'
+  } catch {
+    return false
+  }
+}
+
 async function fetchMe(): Promise<User | null> {
   try {
-    return (await api.get<{ user: User }>('/auth/me')).user
+    const user = (await api.get<{ user: User }>('/auth/me')).user
+    rememberSignedIn(user)
+    return user
   } catch (err) {
-    if (err instanceof ApiError && (err.status === 401 || err.status === 404)) return null
+    if (err instanceof ApiError && (err.status === 401 || err.status === 404)) {
+      rememberSignedIn(null)
+      return null
+    }
     throw err
   }
 }
@@ -51,7 +75,10 @@ export const usePublicConfig = () =>
 export function useSessionWatcher() {
   const qc = useQueryClient()
   useEffect(() => {
-    const onUnauthorized = () => qc.setQueryData(authKeys.me, null)
+    const onUnauthorized = () => {
+      rememberSignedIn(null)
+      qc.setQueryData(authKeys.me, null)
+    }
     window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
     return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
   }, [qc])
@@ -82,6 +109,7 @@ export function safeNext(next: string | null): string {
 function useSetUser() {
   const qc = useQueryClient()
   return (user: User | null) => {
+    rememberSignedIn(user)
     qc.clear() // never show a previous user's cached data
     qc.setQueryData(authKeys.me, user)
   }
