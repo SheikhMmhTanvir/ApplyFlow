@@ -119,6 +119,11 @@ def test_filters_search_sort(client, synced) -> None:  # type: ignore[no-untyped
     django = q(skills="django")["items"]
     assert django and all("Django" in j["required_skills"] + j["preferred_skills"] for j in django)
     assert all("Chattogram" in j["location"] for j in q(location="chattogram")["items"])
+    everything = q()["items"]
+    bd = q(in_bangladesh="true")["items"]
+    assert bd and len(bd) < len(everything)
+    assert all("bangladesh" in j["location"].lower() for j in bd)
+    assert not any(j["location"].lower().startswith("remote") and "bangladesh" not in j["location"].lower() for j in bd)
     fastapi = q(q="FastAPI remote")["items"]
     assert fastapi and all(j["remote_type"] == "remote" or "remote" in j["location"].lower() or True for j in fastapi)
     salaried = q(salary_min=40000)["items"]

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { quickLinks } from '@/lib/quickLinks'
+import { bankQuickLinks, quickLinkGroups, quickLinks } from '@/lib/quickLinks'
 
 describe('quickLinks', () => {
   it('puts the encoded search text into each site search', () => {
@@ -13,5 +13,20 @@ describe('quickLinks', () => {
 
   it('falls back to a software engineer search', () => {
     expect(quickLinks('')[1].url).toBe('https://skill.jobs/browse-jobs?search=software%20engineer')
+  })
+})
+
+describe('bank and government links', () => {
+  it('searches bank IT jobs, adding "bank" to the user query', () => {
+    const links = bankQuickLinks('')
+    expect(links[0].url).toBe('https://erecruitment.bb.org.bd/')
+    expect(links[1].url).toBe('https://jobs.bdjobs.com/jobsearch.asp?txtsearch=IT%20bank')
+    expect(bankQuickLinks('Oracle DBA')[1].url).toContain('txtsearch=Oracle%20DBA%20bank')
+  })
+
+  it('groups every link and uses https only', () => {
+    const groups = quickLinkGroups('java')
+    expect(groups.map((g) => g.title)).toEqual(['IT jobs, all industries', 'Banks (IT)', 'Government'])
+    for (const g of groups) for (const l of g.links) expect(l.url.startsWith('https://')).toBe(true)
   })
 })

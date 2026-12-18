@@ -37,6 +37,7 @@ def job_filters(
     title: str | None = Query(None, max_length=200),
     company: str | None = Query(None, max_length=200),
     location: str | None = Query(None, max_length=200),
+    in_bangladesh: bool = False,
     remote_type: list[RemoteType] | None = Query(None),
     employment_type: list[EmploymentType] | None = Query(None),
     experience_level: list[ExperienceLevel] | None = Query(None),

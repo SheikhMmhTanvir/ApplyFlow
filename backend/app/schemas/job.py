@@ -112,6 +112,7 @@ class JobFilters(BaseModel):
     title: str | None = Field(default=None, max_length=200)
     company: str | None = Field(default=None, max_length=200)
     location: str | None = Field(default=None, max_length=200)
+    in_bangladesh: bool = False
     remote_type: list[RemoteType] | None = None
     employment_type: list[EmploymentType] | None = None
     experience_level: list[ExperienceLevel] | None = None

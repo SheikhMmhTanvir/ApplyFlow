@@ -23,6 +23,32 @@ def _like(col: Any, value: str) -> Any:
     return col.ilike(f"%{_escape_like(value.strip())}%", escape="\\")
 
 
+# Words that mark a job as based in Bangladesh. Matched against the location text, so
+# "Dhaka", "Gulshan, Dhaka" and "Chattogram, Bangladesh" all count. Kept to names that
+# are unlikely to appear in foreign locations.
+BANGLADESH_PLACES = (
+    "bangladesh",
+    "dhaka",
+    "chittagong",
+    "chattogram",
+    "sylhet",
+    "khulna",
+    "rajshahi",
+    "barishal",
+    "barisal",
+    "rangpur",
+    "mymensingh",
+    "comilla",
+    "cumilla",
+    "gazipur",
+    "narayanganj",
+    "savar",
+    "bogura",
+    "jessore",
+    "jashore",
+)
+
+
 def build_job_query(f: JobFilters) -> Select[Any]:
     stmt = select(Job).outerjoin(JobMatch, JobMatch.job_id == Job.id)
     if not f.include_inactive:
@@ -41,6 +67,8 @@ def build_job_query(f: JobFilters) -> Select[Any]:
         stmt = stmt.where(_like(Job.company, f.company))
     if f.location:
         stmt = stmt.where(_like(Job.location, f.location))
+    if f.in_bangladesh:
+        stmt = stmt.where(or_(*(_like(Job.location, place) for place in BANGLADESH_PLACES)))
     if f.remote_type:
         stmt = stmt.where(Job.remote_type.in_(f.remote_type))
     if f.employment_type:
