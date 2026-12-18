@@ -98,9 +98,9 @@ export default function AutomationPage() {
         description={isAdmin ? `Scheduled discovery runs every ${String(settings.data?.runtime.job_sync_interval_hours ?? 6)} hours${settings.data?.runtime.scheduler_enabled === false ? ' (scheduler disabled)' : ''}, or when the external cron calls the API.` : 'Score the shared job catalog against your profile, save strong matches and prepare drafts. Sources are managed by the site admin.'}
         actions={
           <>
-            {isAdmin && <Button variant="outline" onClick={() => run.mutate({ action: 'discover' })} loading={run.isPending && run.variables?.action === 'discover'}><Search /> Discover</Button>}
-            <Button variant="outline" onClick={() => run.mutate({ action: 'match' })} loading={run.isPending && run.variables?.action === 'match'}><Calculator /> Match</Button>
-            <Button onClick={() => run.mutate({ action: 'execute', level })} loading={run.isPending && run.variables?.action === 'execute'}><Play /> Run pipeline (level {level})</Button>
+            {isAdmin && <Button variant="outline" onClick={() => run.mutate({ action: 'discover' })} disabled={run.isPending} loading={run.isPending && run.variables?.action === 'discover'}><Search /> Discover</Button>}
+            <Button variant="outline" onClick={() => run.mutate({ action: 'match' })} disabled={run.isPending} loading={run.isPending && run.variables?.action === 'match'}><Calculator /> Match</Button>
+            <Button onClick={() => run.mutate({ action: 'execute', level })} disabled={run.isPending} loading={run.isPending && run.variables?.action === 'execute'}><Play /> Run pipeline (level {level})</Button>
           </>
         }
       />
