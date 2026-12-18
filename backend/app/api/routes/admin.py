@@ -16,6 +16,7 @@ from app.core.exceptions import ConflictError, NotFoundError, ValidationAppError
 from app.models import AIUsage, Application, Job, JobSource, Resume, SyncRun, User
 from app.models.enums import SourceType
 from app.schemas.common import make_page
+from app.schemas.job import SyncRequest
 from app.services.job_discovery import sync_sources, validate_source_config
 from app.services.usage_service import limit_for, today
 
@@ -162,8 +163,9 @@ def delete_source(source_id: uuid.UUID, _: AdminUser, db: SystemDb) -> None:
 
 
 @router.post("/sync")
-async def sync_all(_: AdminUser, source_ids: list[uuid.UUID] | None = None) -> dict[str, Any]:
-    results = await sync_sources(source_ids or None, trigger="admin")
+async def sync_all(_: AdminUser, payload: SyncRequest | None = None) -> dict[str, Any]:
+    """Body is optional: {} (or none) syncs every enabled source, {"source_ids": [...]} only those."""
+    results = await sync_sources((payload.source_ids if payload else None) or None, trigger="admin")
     return {"results": results}
 
 
