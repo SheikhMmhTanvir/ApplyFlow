@@ -92,7 +92,9 @@ export default function AutomationPage() {
   const level = settings.data?.automation_level ?? 1
 
   return (
-    <div className="grid gap-6">
+    // minmax(0,1fr) lets the column shrink to the screen; a plain grid column grows to fit
+    // long unbroken text (run errors, tables) and pushes the whole page off the right edge.
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <PageHeader
         title="Automation Center"
         description={isAdmin ? `Scheduled discovery runs every ${String(settings.data?.runtime.job_sync_interval_hours ?? 6)} hours${settings.data?.runtime.scheduler_enabled === false ? ' (scheduler disabled)' : ''}, or when the external cron calls the API.` : 'Score the shared job catalog against your profile, save strong matches and prepare drafts. Sources are managed by the site admin.'}
@@ -126,8 +128,8 @@ export default function AutomationPage() {
       </Card>
 
       {isAdmin && <Card>
-        <CardHeader className="flex-row items-center justify-between">
-          <div>
+        <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
             <CardTitle>Job sources</CardTitle>
             <CardDescription>LinkedIn and Indeed are intentionally not supported (their terms prohibit automated access).</CardDescription>
           </div>
@@ -190,11 +192,11 @@ export default function AutomationPage() {
             <ul className="divide-y">
               {runs.data.map((r) => (
                 <li key={r.id} className="py-2 text-sm">
-                  <button type="button" className="flex w-full items-center gap-3 text-left" onClick={() => setExpanded(expanded === r.id ? null : r.id)} aria-expanded={expanded === r.id}>
-                    <Badge>{label(r.kind)}</Badge>
-                    <span className={r.status === 'success' ? 'text-emerald-600 dark:text-emerald-400' : r.status === 'failed' ? 'text-destructive' : 'text-amber-600'}>{label(r.status)}</span>
-                    <span className="truncate text-muted-foreground">{r.error_message}</span>
-                    <span className="ml-auto shrink-0 text-xs text-muted-foreground">{formatDate(r.started_at, true)}</span>
+                  <button type="button" className="grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1 text-left sm:flex" onClick={() => setExpanded(expanded === r.id ? null : r.id)} aria-expanded={expanded === r.id}>
+                    <Badge className="w-fit shrink-0">{label(r.kind)}</Badge>
+                    <span className={`shrink-0 ${r.status === 'success' ? 'text-emerald-600 dark:text-emerald-400' : r.status === 'failed' ? 'text-destructive' : 'text-amber-600'}`}>{label(r.status)}</span>
+                    {r.error_message && <span className="col-span-2 min-w-0 truncate text-muted-foreground sm:flex-1">{r.error_message}</span>}
+                    <span className="col-span-2 text-xs text-muted-foreground sm:ml-auto sm:shrink-0">{formatDate(r.started_at, true)}</span>
                   </button>
                   {expanded === r.id && (
                     <div className="mt-2 grid gap-2 rounded-md bg-muted p-3 text-xs">
