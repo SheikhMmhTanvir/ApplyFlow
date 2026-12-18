@@ -1,6 +1,7 @@
 /**
  * Job sites ApplyFlow cannot pull from automatically (no public feed or API, and their
- * robots.txt or terms forbid scraping). We only open their own search page in a new tab.
+ * robots.txt or terms forbid scraping, or a bot firewall blocks automated requests).
+ * We only open their own search page in a new tab.
  */
 export interface QuickLink {
   name: string
@@ -8,8 +9,14 @@ export interface QuickLink {
   note: string
 }
 
+export interface QuickLinkGroup {
+  title: string
+  links: QuickLink[]
+}
+
 const DEFAULT_QUERY = 'software engineer'
 
+/** General IT job searches across every industry in Bangladesh. */
 export function quickLinks(query: string): QuickLink[] {
   const q = query.trim() || DEFAULT_QUERY
   const enc = encodeURIComponent(q)
@@ -23,5 +30,45 @@ export function quickLinks(query: string): QuickLink[] {
     },
     { name: 'Wellfound', url: 'https://wellfound.com/location/bangladesh', note: 'Bangladesh startups' },
     { name: 'Workable', url: `https://jobs.workable.com/search?query=${enc}&location=Bangladesh`, note: 'Small Dhaka companies on Workable' },
+  ]
+}
+
+/** IT roles at banks: Bangladesh Bank, state-owned banks and private banks. */
+export function bankQuickLinks(query: string): QuickLink[] {
+  const q = query.trim()
+  const bankSearch = encodeURIComponent(q ? `${q} bank` : 'IT bank')
+  return [
+    {
+      name: 'Bangladesh Bank',
+      url: 'https://erecruitment.bb.org.bd/',
+      note: "Bangladesh Bank and Bankers' Selection Committee circulars (state-owned banks), including IT / programmer posts",
+    },
+    {
+      name: 'Bank IT on Bdjobs',
+      url: `https://jobs.bdjobs.com/jobsearch.asp?txtsearch=${bankSearch}`,
+      note: 'Private banks (BRAC, EBL, City, DBBL and others) post most IT jobs on Bdjobs',
+    },
+    {
+      name: 'Bank IT on LinkedIn',
+      url: `https://www.linkedin.com/jobs/search/?keywords=${bankSearch}&location=Bangladesh`,
+      note: 'Bank and fintech IT roles in Bangladesh',
+    },
+    { name: 'Citi Dhaka', url: 'https://jobs.citi.com/location/dhaka-jobs/287/1210997-1337179-1185241/4', note: 'Citibank jobs in Dhaka' },
+  ]
+}
+
+/** Government job circulars (ministries, telecoms, power, state companies), many with IT posts. */
+export function govtQuickLinks(): QuickLink[] {
+  return [
+    { name: 'Teletalk govt jobs', url: 'https://alljobs.teletalk.com.bd/', note: 'Every government circular that takes applications through Teletalk' },
+    { name: 'BPSC', url: 'https://bpsc.teletalk.com.bd/', note: 'Bangladesh Public Service Commission (BCS and non-cadre posts)' },
+  ]
+}
+
+export function quickLinkGroups(query: string): QuickLinkGroup[] {
+  return [
+    { title: 'IT jobs, all industries', links: quickLinks(query) },
+    { title: 'Banks (IT)', links: bankQuickLinks(query) },
+    { title: 'Government', links: govtQuickLinks() },
   ]
 }

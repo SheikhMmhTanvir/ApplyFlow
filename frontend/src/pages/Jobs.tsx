@@ -11,7 +11,7 @@ import { Field } from '@/components/ui/label'
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/states'
 import { useAuth } from '@/lib/auth'
 import { useCreateSavedSearch, useDeleteSavedSearch, useJobs, useSavedSearches, useSources, useSyncJobs, type JobQuery } from '@/lib/queries'
-import { quickLinks } from '@/lib/quickLinks'
+import { quickLinkGroups } from '@/lib/quickLinks'
 import { label, splitList } from '@/lib/utils'
 
 const REMOTE = ['remote', 'hybrid', 'onsite']
@@ -22,6 +22,7 @@ const SORTS = ['newest', 'score', 'deadline', 'discovered', 'salary', 'company',
 export interface Filters {
   q: string
   location: string
+  in_bangladesh: boolean
   company: string
   remote_type: string[]
   employment_type: string[]
@@ -36,7 +37,7 @@ export interface Filters {
 }
 
 export const EMPTY_FILTERS: Filters = {
-  q: '', location: '', company: '', remote_type: [], employment_type: [], experience_level: [], skills: '', salary_min: '',
+  q: '', location: '', in_bangladesh: false, company: '', remote_type: [], employment_type: [], experience_level: [], skills: '', salary_min: '',
   min_score: '', source_id: '', posted_after: '', deadline_before: '', sort: 'newest',
 }
 
@@ -44,6 +45,7 @@ export function filtersToQuery(f: Filters): JobQuery {
   return {
     q: f.q || undefined,
     location: f.location || undefined,
+    in_bangladesh: f.in_bangladesh || undefined,
     company: f.company || undefined,
     remote_type: f.remote_type.length ? f.remote_type : undefined,
     employment_type: f.employment_type.length ? f.employment_type : undefined,
@@ -130,6 +132,15 @@ export default function JobsPage() {
           <Input aria-label="Search jobs" placeholder="Search title, company, description…" className="pl-9" value={draftQ} onChange={(e) => setDraftQ(e.target.value)} />
         </div>
         <Button type="submit">Search</Button>
+        <button
+          type="button"
+          aria-pressed={filters.in_bangladesh}
+          title="Only jobs located in Bangladesh (Dhaka, Chattogram, Sylhet and other cities)"
+          onClick={() => update({ in_bangladesh: !filters.in_bangladesh })}
+          className={`shrink-0 rounded-md border px-3 text-sm transition-colors ${filters.in_bangladesh ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-accent'}`}
+        >
+          🇧🇩 Bangladesh only
+        </button>
         <Select aria-label="Sort by" className="w-40" value={filters.sort} onChange={(e) => update({ sort: e.target.value })}>
           {SORTS.map((s) => (
             <option key={s} value={s}>
@@ -236,19 +247,26 @@ export default function JobsPage() {
         )}
 
         <section className="grid content-start gap-3" aria-label="Job results">
-          <nav aria-label="Search other job sites" className="flex flex-wrap items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm">
-            <span className="text-muted-foreground">Also search{filters.q ? ` "${filters.q}"` : ''} on:</span>
-            {quickLinks(filters.q).map((l) => (
-              <a
-                key={l.name}
-                href={l.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                title={l.note}
-                className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs hover:bg-accent"
-              >
-                {l.name} <ExternalLink className="size-3" aria-hidden="true" />
-              </a>
+          <nav aria-label="Search other job sites" className="grid gap-2 rounded-lg border bg-card px-3 py-2 text-sm">
+            <p className="text-muted-foreground">
+              Some Bangladesh sites (Bdjobs, Bangladesh Bank, Teletalk) don't allow other apps to copy their jobs, so search{filters.q ? ` "${filters.q}"` : ''} there directly:
+            </p>
+            {quickLinkGroups(filters.q).map((g) => (
+              <div key={g.title} className="flex flex-wrap items-center gap-2">
+                <span className="w-full text-xs font-medium sm:w-40">{g.title}</span>
+                {g.links.map((l) => (
+                  <a
+                    key={l.name}
+                    href={l.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={l.note}
+                    className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs hover:bg-accent"
+                  >
+                    {l.name} <ExternalLink className="size-3" aria-hidden="true" />
+                  </a>
+                ))}
+              </div>
             ))}
           </nav>
           {jobs.isLoading ? (

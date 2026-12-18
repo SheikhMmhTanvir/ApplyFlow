@@ -21,6 +21,18 @@ describe('filtersToQuery', () => {
 })
 
 describe('Job Discovery page', () => {
+  it('limits results to Bangladesh with one click', async () => {
+    const { calls } = mockApi({ ...baseRoutes, '/jobs': page([makeJob()]) })
+    renderWithProviders(<JobsPage />, { route: '/jobs' })
+    await screen.findByTestId('job-card')
+    expect(jobRequests(calls).at(-1)?.url.searchParams.get('in_bangladesh')).toBeNull()
+    const toggle = screen.getByRole('button', { name: /Bangladesh only/ })
+    await userEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    await waitFor(() => expect(jobRequests(calls).at(-1)?.url.searchParams.get('in_bangladesh')).toBe('true'))
+    expect(screen.getByRole('link', { name: /Bangladesh Bank/ })).toHaveAttribute('href', 'https://erecruitment.bb.org.bd/')
+  })
+
   it('renders job cards from the API', async () => {
     mockApi({ ...baseRoutes, '/jobs': page([makeJob(), makeJob({ id: 'job-2', title: 'FastAPI Backend Intern' })]) })
     renderWithProviders(<JobsPage />, { route: '/jobs' })
