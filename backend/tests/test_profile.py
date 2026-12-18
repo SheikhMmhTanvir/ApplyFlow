@@ -51,3 +51,13 @@ def test_saving_profile_scores_jobs_for_a_new_user(synced, make_user) -> None:  
     assert jobs and all(j["match"] is not None for j in jobs)
     assert bob.get("/api/v1/matches").json()["total"] == len(jobs)
     assert bob.get("/api/v1/notifications").json()["total"] == 0  # no burst of "new match" notifications
+
+
+def test_completeness_starts_at_zero_and_counts_real_entries(client: TestClient) -> None:
+    # the sign-up email is filled automatically, so it must not count as progress
+    assert client.get("/api/v1/profile").json()["completeness"] == 0
+    p = client.put("/api/v1/profile", json={"full_name": "A B", "education": [{"institution": "BUET"}]}).json()
+    assert p["completeness"] == 18  # 2 of 11
+    # blank list entries don't count
+    p = client.put("/api/v1/profile", json={"projects": [{"name": "  "}]}).json()
+    assert p["completeness"] == 18

@@ -19,20 +19,6 @@ from app.models import CandidateProfile, CandidateSkill
 from app.schemas.profile import ProfileOut, ProfileUpdate
 from app.services.skill_service import get_or_create_skills
 
-_COMPLETENESS_FIELDS = (
-    "full_name",
-    "email",
-    "phone",
-    "location",
-    "university",
-    "degree",
-    "graduation_year",
-    "preferred_job_titles",
-    "preferred_locations",
-    "experience",
-    "projects",
-)
-
 
 def current_profile_id(db: Session) -> uuid.UUID:
     tenant = tenant_of(db)
@@ -92,10 +78,35 @@ def update_profile(db: Session, data: ProfileUpdate) -> CandidateProfile:
     return profile
 
 
+def _filled(value: str | None) -> bool:
+    return bool((value or "").strip())
+
+
+def _has_entry(items: list[dict[str, Any]] | None, *keys: str) -> bool:
+    """True when at least one list entry has a non-blank value in any of *keys*."""
+    return any(str(item.get(k) or "").strip() for item in items or [] for k in keys)
+
+
 def completeness(profile: CandidateProfile) -> int:
-    filled = sum(1 for f in _COMPLETENESS_FIELDS if getattr(profile, f))
-    filled += 1 if profile.skills else 0
-    return round(100 * filled / (len(_COMPLETENESS_FIELDS) + 1))
+    """How much of the profile the user has filled in, 0-100.
+
+    The sign-up email is not counted: it is copied in automatically, so a brand-new
+    account starts at 0%. Each check is something matching or the AI documents use.
+    """
+    checks = (
+        _filled(profile.full_name),
+        _filled(profile.phone),
+        _filled(profile.location),
+        _filled(profile.summary),
+        bool(_filled(profile.university) or _filled(profile.degree)) or _has_entry(profile.education, "institution", "degree"),
+        bool(profile.skills),
+        bool(profile.preferred_job_titles),
+        bool(profile.preferred_locations),
+        _has_entry(profile.experience, "title", "company"),
+        _has_entry(profile.projects, "name"),
+        bool(_filled(profile.linkedin_url) or _filled(profile.github_url) or _filled(profile.portfolio_url)),
+    )
+    return round(100 * sum(checks) / len(checks))
 
 
 def to_profile_out(profile: CandidateProfile) -> ProfileOut:
