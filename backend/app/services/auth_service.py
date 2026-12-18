@@ -16,11 +16,18 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.core.exceptions import AuthenticationError, ConflictError, PermissionDeniedError, ValidationAppError
+from app.core.exceptions import (
+    AuthenticationError,
+    ConflictError,
+    EmailNotVerifiedError,
+    PermissionDeniedError,
+    RateLimitedError,
+    ValidationAppError,
+)
 from app.core.logging import get_logger
 from app.core.security import DUMMY_HASH, hash_password, new_token, password_problems, token_digest, verify_password
 from app.models import AuthToken, CandidateProfile, Resume, User, UserSession
-from app.services.email_service import send_email
+from app.services.email_service import email_configured, send_email
 
 logger = get_logger(__name__)
 
@@ -68,6 +75,26 @@ def _claim_legacy_profile(db: Session, user: User) -> bool:
     db.flush()
     logger.info("Existing single-user data was attached to the first admin account")
     return True
+
+
+# ------------------------------------------------------------------------------ verification gate
+def _email_reaches_users() -> bool:
+    """True when confirmation emails really leave the server (not just printed to the log)."""
+    return get_settings().EMAIL_PROVIDER not in ("console", "none") and email_configured()
+
+
+def verification_required_to_sign_in() -> bool:
+    return get_settings().REQUIRE_VERIFIED_EMAIL_TO_SIGN_IN and _email_reaches_users()
+
+
+def must_verify_before_sign_in(user: User) -> bool:
+    """Unverified accounts cannot sign in. Admins are exempt so the operator can never be locked out."""
+    if user.email_verified or user.is_admin or user.email in get_settings().admin_emails:
+        return False
+    return verification_required_to_sign_in()
+
+
+NOT_VERIFIED_MESSAGE = "Confirm your email first. Open the link we sent to your inbox (check spam too), then sign in."
 
 
 # ------------------------------------------------------------------------------ sign-up
@@ -124,6 +151,8 @@ def login(db: Session, email: str, password: str, user_agent: str = "") -> tuple
         raise AuthenticationError("Wrong email or password.")
     if not user.is_active:
         raise PermissionDeniedError("This account has been disabled. Contact the site operator.")
+    if must_verify_before_sign_in(user):
+        raise EmailNotVerifiedError(NOT_VERIFIED_MESSAGE, details={"email": user.email})
     user.last_login_at = _now()
     token = create_session(db, user, user_agent)
     db.commit()
@@ -152,6 +181,8 @@ def user_for_token(db: Session, token: str | None) -> User | None:
     if sess is None:
         return None
     now = _now()
+    if must_verify_before_sign_in(sess.user):
+        return None  # e.g. a session opened before sign-in started to require a confirmed email
     if sess.expires_at <= now or not sess.user.is_active:
         db.delete(sess)
         db.commit()
@@ -199,9 +230,22 @@ def _link(path: str, token: str) -> str:
     return f"{get_settings().FRONTEND_URL.rstrip('/')}{path}?token={token}"
 
 
-def send_verification(db: Session, user: User) -> bool:
+def send_verification(db: Session, user: User, *, cooldown: bool = False) -> bool:
     if user.email_verified:
         return False
+    if cooldown:
+        wait = get_settings().VERIFY_RESEND_COOLDOWN_SECONDS
+        last = db.scalars(
+            select(AuthToken.created_at)
+            .where(AuthToken.user_id == user.id, AuthToken.purpose == VERIFY)
+            .order_by(AuthToken.created_at.desc())
+        ).first()
+        if last is not None and wait > 0:
+            if last.tzinfo is None:
+                last = last.replace(tzinfo=UTC)
+            left = int(wait - (_now() - last).total_seconds())
+            if left > 0:
+                raise RateLimitedError(f"We just sent a confirmation email. Wait {left} seconds before asking for another.")
     token = _issue(db, user, VERIFY, timedelta(hours=get_settings().VERIFY_TOKEN_HOURS))
     return send_email(
         user.email,
@@ -210,6 +254,23 @@ def send_verification(db: Session, user: User) -> bool:
         f"{_link('/verify-email', token)}\n\nThis link expires in {get_settings().VERIFY_TOKEN_HOURS} hours. "
         "If you did not create an account, ignore this email.",
     )
+
+
+def resend_verification_for_login(db: Session, email: str, password: str) -> bool:
+    """From the sign-in page: resend the confirmation email. Needs the password, so nobody can flood a stranger's inbox."""
+    try:
+        email = normalize_email(email)
+    except ValidationAppError:
+        email = ""
+    user = db.scalars(select(User).where(User.email == email)).first() if email else None
+    if user is None:
+        verify_password(password, DUMMY_HASH)
+        raise AuthenticationError("Wrong email or password.")
+    if not verify_password(password, user.password_hash):
+        raise AuthenticationError("Wrong email or password.")
+    if not user.is_active:
+        raise PermissionDeniedError("This account has been disabled. Contact the site operator.")
+    return send_verification(db, user, cooldown=True)
 
 
 def verify_email(db: Session, token: str) -> User:

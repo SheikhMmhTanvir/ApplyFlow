@@ -407,3 +407,64 @@ def test_gmail_script_provider_posts_secret_and_follows_redirect(monkeypatch) ->
 
     monkeypatch.setattr(s, "EMAIL_API_KEY", SecretStr("wrong"))
     assert not send_email("u@example.com", "Confirm", "link", transport=httpx.MockTransport(handler))
+
+
+# ------------------------------------------------------------------------------ sign-in needs a confirmed email
+@pytest.fixture
+def verify_to_sign_in(monkeypatch):  # type: ignore[no-untyped-def]
+    """Act as if a real email provider is set up (mail still lands in OUTBOX)."""
+    from app.services import auth_service
+
+    monkeypatch.setattr(auth_service, "_email_reaches_users", lambda: True)
+
+
+def test_unverified_user_cannot_sign_in_until_link_opened(client: TestClient, app_instance, verify_to_sign_in) -> None:  # type: ignore[no-untyped-def]
+    c = TestClient(app_instance, headers=CSRF)
+    r = c.post("/api/v1/auth/register", json={"email": "new@example.com", "password": PASSWORD, "accept_terms": True})
+    assert r.status_code == 201 and r.json()["verification_required"] is True
+    assert "set-cookie" not in r.headers and c.get("/api/v1/auth/me").status_code == 401
+
+    r = c.post("/api/v1/auth/login", json={"email": "new@example.com", "password": PASSWORD})
+    assert r.status_code == 403 and r.json()["error"]["code"] == "email_not_verified"
+    # a wrong password still gives the usual answer (no hint that the account exists)
+    assert c.post("/api/v1/auth/login", json={"email": "new@example.com", "password": "nope-nope-nope"}).status_code == 401
+
+    r = c.post("/api/v1/auth/verify-email", json={"token": _token_from_last_email("new@example.com")})
+    assert r.status_code == 200 and r.json()["user"]["email_verified"] is True
+    assert c.get("/api/v1/auth/me").status_code == 200  # opening the link signs them in
+    assert c.post("/api/v1/auth/login", json={"email": "new@example.com", "password": PASSWORD}).status_code == 200
+
+
+def test_resend_from_sign_in_page_needs_password_and_cooldown(client: TestClient, app_instance, verify_to_sign_in, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    c = TestClient(app_instance, headers=CSRF)
+    c.post("/api/v1/auth/register", json={"email": "new@example.com", "password": PASSWORD, "accept_terms": True})
+    url = "/api/v1/auth/login/resend-verification"
+    assert c.post(url, json={"email": "new@example.com", "password": "nope-nope-nope"}).status_code == 401
+    assert c.post(url, json={"email": "ghost@example.com", "password": PASSWORD}).status_code == 401
+    assert c.post(url, json={"email": "new@example.com", "password": PASSWORD}).status_code == 429  # just sent at sign-up
+    monkeypatch.setattr(get_settings(), "VERIFY_RESEND_COOLDOWN_SECONDS", 0)
+    before = len(OUTBOX)
+    r = c.post(url, json={"email": "new@example.com", "password": PASSWORD})
+    assert r.status_code == 202 and r.json()["sent"] is True and len(OUTBOX) == before + 1
+
+
+def test_existing_unverified_session_is_dropped_but_admin_is_never_locked_out(client: TestClient, make_user, verify_to_sign_in) -> None:  # type: ignore[no-untyped-def]
+    bob = make_user("bob@example.com")  # signed in before the rule applied
+    assert bob.get("/api/v1/auth/me").status_code == 401
+    # the owner (admin) has not confirmed their email either, yet keeps working and can sign in
+    assert client.get("/api/v1/auth/me").status_code == 200
+    assert client.post("/api/v1/auth/login", json={"email": OWNER_EMAIL, "password": PASSWORD}).status_code == 200
+
+
+def test_admin_email_is_exempt_even_before_promotion(monkeypatch, app_instance, verify_to_sign_in) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setenv("ADMIN_EMAILS", "boss@example.com")
+    get_settings.cache_clear()
+    with TestClient(app_instance, headers=CSRF) as c:
+        assert signup(c, "boss@example.com")["is_admin"] is True
+        assert c.get("/api/v1/auth/me").status_code == 200
+
+
+def test_console_email_does_not_block_sign_in(client: TestClient, make_user) -> None:  # type: ignore[no-untyped-def]
+    # Local development prints links to the log, so nobody is locked out there.
+    assert make_user("bob@example.com").get("/api/v1/auth/me").status_code == 200
+    assert client.get("/api/v1/public/config").json()["verify_email_to_sign_in"] is False

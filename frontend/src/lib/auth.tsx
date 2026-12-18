@@ -24,6 +24,7 @@ export interface PublicConfig {
   allow_signups: boolean
   email_enabled: boolean
   ai_daily_limit: number
+  verify_email_to_sign_in?: boolean
   storage: string
 }
 
@@ -123,13 +124,27 @@ export function useLogin() {
   })
 }
 
+export interface RegisterResult {
+  user: User
+  /** true: no session yet, the account works once the emailed link is opened. */
+  verification_required?: boolean
+}
+
 export function useRegister() {
   const setUser = useSetUser()
   return useMutation({
-    mutationFn: (body: { email: string; password: string; accept_terms: boolean }) => api.post<{ user: User }>('/auth/register', body),
-    onSuccess: (r) => setUser(r.user),
+    mutationFn: (body: { email: string; password: string; accept_terms: boolean }) => api.post<RegisterResult>('/auth/register', body),
+    onSuccess: (r) => {
+      if (!r.verification_required) setUser(r.user)
+    },
   })
 }
+
+/** Sign-in page: send a new confirmation link to an account that has not confirmed its email. */
+export const useResendVerificationForLogin = () =>
+  useMutation({ mutationFn: (body: { email: string; password: string }) => api.post<{ sent: boolean }>('/auth/login/resend-verification', body) })
+
+export const isEmailNotVerified = (err: unknown) => err instanceof ApiError && err.code === 'email_not_verified'
 
 export function useLogout() {
   const setUser = useSetUser()
@@ -148,10 +163,10 @@ export function useResetPassword() {
 }
 
 export function useVerifyEmail() {
-  const qc = useQueryClient()
+  const setUser = useSetUser()
   return useMutation({
     mutationFn: (token: string) => api.post<{ user: User }>('/auth/verify-email', { token }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: authKeys.me }),
+    onSuccess: (r) => setUser(r.user), // opening the link also signs you in
   })
 }
 

@@ -53,6 +53,7 @@ Free tiers change, so check each provider's pricing page before relying on a lim
 | `ALLOW_SIGNUPS` | `true` | `false` closes registration to everyone except `ADMIN_EMAILS`. |
 | `EMAIL_PROVIDER` | `resend`, `brevo` or `gmail_script` | `console` only logs emails (development); `smtp` for hosts that allow SMTP. |
 | `REQUIRE_VERIFIED_EMAIL_FOR_AI` | `true` | Unconfirmed accounts can use everything except AI, which protects your AI quota from throwaway sign-ups. |
+| `REQUIRE_VERIFIED_EMAIL_TO_SIGN_IN` | `true` | New and existing accounts must open the emailed confirmation link before they can sign in (the sign-in page has a "Resend confirmation email" button). Only enforced when a real `EMAIL_PROVIDER` is set up; `ADMIN_EMAILS` are never blocked. |
 | `AI_DAILY_LIMIT_PER_USER` | e.g. `20` | Per user per UTC day; admins can set a custom limit (or 0 = unlimited) per user. |
 | `STORAGE_BACKEND` | `s3` on hosts without a disk | `local` keeps files in `STORAGE_DIR` (fine for Docker with a volume). |
 | `SCHEDULER_ENABLED` | `false` on Render, `true` with Docker | On sleeping hosts use the cron endpoints instead. Run the scheduler on only one process. |

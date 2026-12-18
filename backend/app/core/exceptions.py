@@ -62,6 +62,11 @@ class PermissionDeniedError(AppError):
     code = "permission_denied"
 
 
+class EmailNotVerifiedError(AppError):
+    status_code = status.HTTP_403_FORBIDDEN
+    code = "email_not_verified"
+
+
 class PayloadTooLargeError(AppError):
     status_code = status.HTTP_413_CONTENT_TOO_LARGE
     code = "payload_too_large"

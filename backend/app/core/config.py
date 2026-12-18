@@ -78,6 +78,12 @@ class Settings(BaseSettings):
     EMAIL_FROM: str = ""  # e.g. "ApplyFlow <no-reply@yourdomain.com>"
     # Unverified accounts can sign in and browse, but AI features stay locked until the email is verified.
     REQUIRE_VERIFIED_EMAIL_FOR_AI: bool = True
+    # New and existing accounts must confirm their email before they can sign in. Only enforced when a real
+    # email provider is set up (not "console" / "none"), so local development is not locked out. Admins
+    # (ADMIN_EMAILS) are never blocked.
+    REQUIRE_VERIFIED_EMAIL_TO_SIGN_IN: bool = True
+    # Minimum wait between two confirmation emails to the same account (protects the free daily email quota).
+    VERIFY_RESEND_COOLDOWN_SECONDS: int = 120
     ALLOW_SIGNUPS: bool = True
     # Comma-separated emails that become admins when they sign up (or on next start if they already exist).
     ADMIN_EMAILS: str = ""

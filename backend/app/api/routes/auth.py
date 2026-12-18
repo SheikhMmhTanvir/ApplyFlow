@@ -129,6 +129,7 @@ def public_config() -> dict[str, Any]:
         "allow_signups": s.ALLOW_SIGNUPS,
         "email_enabled": email_configured() and s.EMAIL_PROVIDER != "console",
         "ai_daily_limit": s.AI_DAILY_LIMIT_PER_USER,
+        "verify_email_to_sign_in": svc.verification_required_to_sign_in(),
         "storage": s.STORAGE_BACKEND,
     }
 
@@ -207,10 +208,13 @@ def public_latest_jobs(db: SystemDb) -> dict[str, Any]:
 def register(payload: RegisterIn, request: Request, response: Response, db: SystemDb) -> dict[str, Any]:
     limiter.check(request, "register")
     user = svc.register(db, payload.email, payload.password, accept_terms=payload.accept_terms)
+    if svc.must_verify_before_sign_in(user):
+        # No session yet: the account works once the emailed link has been opened.
+        return {"user": user_out(user), "verification_required": True}
     token = svc.create_session(db, user, request.headers.get("user-agent", ""))
     db.commit()
     _set_cookie(response, token)
-    return {"user": user_out(user), "token": token}
+    return {"user": user_out(user), "token": token, "verification_required": False}
 
 
 @router.post("/auth/login")
@@ -230,9 +234,22 @@ def logout(request: Request, response: Response, db: SystemDb) -> None:
 
 
 @router.post("/auth/verify-email")
-def verify_email(payload: TokenIn, request: Request, db: SystemDb) -> dict[str, Any]:
+def verify_email(payload: TokenIn, request: Request, response: Response, db: SystemDb) -> dict[str, Any]:
     limiter.check(request, "verify")
-    return {"user": user_out(svc.verify_email(db, payload.token))}
+    user = svc.verify_email(db, payload.token)
+    if user.is_active:  # the link proves they own the mailbox: sign them in so they can carry on at once
+        token = svc.create_session(db, user, request.headers.get("user-agent", ""))
+        db.commit()
+        _set_cookie(response, token)
+    return {"user": user_out(user)}
+
+
+@router.post("/auth/login/resend-verification", status_code=status.HTTP_202_ACCEPTED)
+def resend_verification_for_login(payload: LoginIn, request: Request, db: SystemDb) -> dict[str, Any]:
+    """Sign-in page: an unconfirmed account asks for a new confirmation link (email + password required)."""
+    limiter.check(request, "resend")
+    sent = svc.resend_verification_for_login(db, payload.email, payload.password)
+    return {"sent": sent}
 
 
 @router.post("/auth/forgot-password", status_code=status.HTTP_202_ACCEPTED)
@@ -262,7 +279,7 @@ def me(principal: CurrentPrincipal) -> dict[str, Any]:
 def resend_verification(principal: CurrentPrincipal, request: Request, db: SystemDb) -> dict[str, Any]:
     limiter.check(request, "resend")
     user = db.get(User, principal.user.id)
-    sent = svc.send_verification(db, user) if user else False
+    sent = svc.send_verification(db, user, cooldown=True) if user else False
     return {"sent": sent, "already_verified": bool(user and user.email_verified)}
 
 
