@@ -91,3 +91,62 @@ def test_guard_rules() -> None:
     assert any("Docker" in p for p in problems) and any("40" in p for p in problems)
     assert find_unsupported_claims("My CGPA is 3.62.", FACTS) == []
     assert find_unsupported_claims("I have 3 years of experience.", FACTS)
+
+
+async def test_reasoning_model_gets_headroom_and_low_effort() -> None:
+    seen: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, json={"choices": [{"message": {"content": "Hello"}, "finish_reason": "stop"}]})
+
+    p = OpenAICompatibleProvider("groq", "https://api.groq.test/openai/v1", "k", "openai/gpt-oss-20b", 5, httpx.MockTransport(handler))
+    assert await p.complete("s", "u", max_tokens=200, temperature=0.3) == "Hello"
+    body = seen[0]
+    assert body["max_tokens"] > 1000
+    assert body["reasoning_effort"] == "low"
+    assert body["include_reasoning"] is False
+
+
+async def test_plain_model_payload_unchanged() -> None:
+    seen: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, json={"choices": [{"message": {"content": "Hi"}}]})
+
+    p = OpenAICompatibleProvider("groq", "https://api.groq.test/openai/v1", "k", "llama-3.1-8b-instant", 5, httpx.MockTransport(handler))
+    await p.complete("s", "u", max_tokens=200, temperature=0.3)
+    assert seen[0]["max_tokens"] == 200
+    assert "reasoning_effort" not in seen[0]
+
+
+async def test_empty_length_response_retries_with_bigger_budget() -> None:
+    seen: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        if len(seen) == 1:
+            return httpx.Response(200, json={"choices": [{"message": {"content": "", "reasoning": "..."}, "finish_reason": "length"}]})
+        return httpx.Response(200, json={"choices": [{"message": {"content": "Done"}, "finish_reason": "stop"}]})
+
+    p = OpenAICompatibleProvider("groq", "https://api.groq.test/openai/v1", "k", "openai/gpt-oss-20b", 5, httpx.MockTransport(handler))
+    assert await p.complete("s", "u", max_tokens=200, temperature=0.3) == "Done"
+    assert len(seen) == 2 and seen[1]["max_tokens"] > seen[0]["max_tokens"]
+
+
+async def test_empty_after_retry_still_falls_back() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"choices": [{"message": {"content": None}, "finish_reason": "length"}]})
+
+    p = OpenAICompatibleProvider("groq", "https://api.groq.test/openai/v1", "k", "openai/gpt-oss-20b", 5, httpx.MockTransport(handler))
+    with pytest.raises(AIUnavailableError, match="ran out of tokens"):
+        await p.complete("s", "u", max_tokens=200, temperature=0.3)
+
+
+async def test_think_tags_are_stripped() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"choices": [{"message": {"content": "<think>hmm</think>\nAnswer"}}]})
+
+    p = OpenAICompatibleProvider("groq", "https://api.groq.test/openai/v1", "k", "qwen/qwen3-32b", 5, httpx.MockTransport(handler))
+    assert await p.complete("s", "u", max_tokens=50, temperature=0.3) == "Answer"

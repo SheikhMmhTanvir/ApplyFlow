@@ -31,6 +31,11 @@ logger = get_logger(__name__)
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 OPENAI_BASE_URL = "https://api.openai.com/v1"
 DEFAULT_MODELS = {"groq": "llama-3.1-8b-instant", "openai": "gpt-4o-mini"}
+# Extra output tokens given to reasoning models for their hidden thinking.
+REASONING_TOKEN_HEADROOM = 1024
+_REASONING_MODEL_RE = re.compile(r"gpt-oss|(^|/)o[134](-|$)|deepseek-r1|qwen3|qwq|magistral", re.I)
+_GPT_OSS_RE = re.compile(r"gpt-oss", re.I)
+_THINK_RE = re.compile(r"<think>.*?(</think>|$)", re.S | re.I)
 
 SYSTEM_PROMPT = (
     "You are a careful career-writing assistant. Use ONLY facts present in the CANDIDATE FACTS JSON. "
@@ -83,13 +88,31 @@ class OpenAICompatibleProvider(AIProvider):
         self.timeout = timeout
         self._transport = transport
 
-    async def complete(self, system: str, user: str, *, max_tokens: int, temperature: float) -> str:
-        payload = {
+    @property
+    def is_reasoning_model(self) -> bool:
+        """Reasoning models (gpt-oss, o-series, DeepSeek-R1, Qwen3...) spend output tokens on hidden thinking."""
+        return bool(_REASONING_MODEL_RE.search(self.model))
+
+    def _payload(self, system: str, user: str, max_tokens: int, temperature: float) -> dict[str, Any]:
+        payload: dict[str, Any] = {
             "model": self.model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
             "max_tokens": max_tokens,
             "temperature": temperature,
         }
+        if self.is_reasoning_model:
+            # Thinking tokens count toward max_tokens. With a small budget the model can use it all on
+            # reasoning and return empty content (finish_reason="length"), so give it headroom and keep
+            # the thinking short. Groq: reasoning_effort low|medium|high; include_reasoning=false drops
+            # the separate reasoning field we never use.
+            payload["max_tokens"] = max_tokens + REASONING_TOKEN_HEADROOM
+            if _GPT_OSS_RE.search(self.model):
+                payload["reasoning_effort"] = "low"
+                if self.name == "groq":
+                    payload["include_reasoning"] = False
+        return payload
+
+    async def _post(self, payload: dict[str, Any]) -> httpx.Response:
         headers = {"Authorization": f"Bearer {self._api_key}", "Content-Type": "application/json"}
         try:
             async with httpx.AsyncClient(timeout=self.timeout, transport=self._transport) as client:
@@ -102,13 +125,35 @@ class OpenAICompatibleProvider(AIProvider):
             raise AIUnavailableError(f"{self.name} rejected the API key (HTTP {resp.status_code})")
         if resp.status_code >= 400:
             raise AIUnavailableError(f"{self.name} returned HTTP {resp.status_code}")
-        try:
-            text = resp.json()["choices"][0]["message"]["content"]
-        except (ValueError, KeyError, IndexError, TypeError) as exc:
-            raise AIUnavailableError(f"{self.name} returned an unexpected response") from exc
-        if not isinstance(text, str) or not text.strip():
-            raise AIUnavailableError(f"{self.name} returned an empty response")
-        return text.strip()
+        return resp
+
+    async def complete(self, system: str, user: str, *, max_tokens: int, temperature: float) -> str:
+        payload = self._payload(system, user, max_tokens, temperature)
+        for attempt in range(2):
+            resp = await self._post(payload)
+            try:
+                choice = resp.json()["choices"][0]
+                text = choice["message"].get("content")
+                finish = choice.get("finish_reason")
+            except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
+                raise AIUnavailableError(f"{self.name} returned an unexpected response") from exc
+            if isinstance(text, str):
+                text = _THINK_RE.sub("", text).strip()
+            if isinstance(text, str) and text:
+                return text
+            if finish == "length" and attempt == 0:
+                # Ran out of tokens before writing the answer (usually all spent on reasoning): retry once
+                # with a bigger budget.
+                logger.warning(
+                    "AI response empty (finish_reason=length); retrying with a larger token budget",
+                    extra={"provider": self.name, "model": self.model},
+                )
+                payload = {**payload, "max_tokens": payload["max_tokens"] * 2 + REASONING_TOKEN_HEADROOM}
+                continue
+            reason = " (ran out of tokens)" if finish == "length" else ""
+            logger.warning("AI response empty", extra={"provider": self.name, "model": self.model, "finish_reason": finish})
+            raise AIUnavailableError(f"{self.name} returned an empty response{reason}")
+        raise AIUnavailableError(f"{self.name} returned an empty response")  # pragma: no cover
 
 
 def build_provider(settings: Settings | None = None, transport: httpx.AsyncBaseTransport | None = None) -> AIProvider | None:
