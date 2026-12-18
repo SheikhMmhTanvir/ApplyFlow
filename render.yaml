@@ -55,9 +55,11 @@ services:
         value: "true"
       # Email through an HTTPS API (Render's free plan blocks SMTP ports).
       - key: EMAIL_PROVIDER
-        value: resend           # or brevo
+        value: gmail_script     # or resend / brevo (see docs/gmail-apps-script.md)
       - key: EMAIL_API_KEY
-        sync: false
+        sync: false             # gmail_script: the SECRET saved in the script
+      - key: EMAIL_SCRIPT_URL
+        sync: false             # gmail_script: the web app /exec URL
       - key: EMAIL_FROM
         sync: false             # e.g. "ApplyFlow <no-reply@yourdomain.com>" (a domain verified with Resend)
       # CV files: Cloudflare R2 (free 10 GB). Render's free plan has no persistent disk.
