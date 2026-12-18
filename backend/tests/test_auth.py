@@ -244,6 +244,16 @@ def test_admin_source_import_and_delete(client: TestClient) -> None:
     assert client.delete(f"/api/v1/admin/sources/{acme['id']}").status_code == 204
 
 
+def test_admin_sync_all_accepts_empty_body(client: TestClient) -> None:
+    # The admin page posts {}; this used to fail with "Request validation failed".
+    r = client.post("/api/v1/admin/sync", json={})
+    assert r.status_code == 200, r.text
+    assert r.json()["results"]
+    demo = client.get("/api/v1/jobs/sources").json()[0]
+    r = client.post("/api/v1/admin/sync", json={"source_ids": [demo["id"]]})
+    assert r.status_code == 200 and len(r.json()["results"]) == 1
+
+
 def test_admin_cannot_delete_source_in_use(client: TestClient, synced) -> None:  # type: ignore[no-untyped-def]
     client.post("/api/v1/applications", json={"job_id": synced[0]["id"]})
     demo = client.get("/api/v1/jobs/sources").json()[0]
