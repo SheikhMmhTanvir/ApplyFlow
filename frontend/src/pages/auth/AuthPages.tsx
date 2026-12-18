@@ -9,7 +9,18 @@ import { Input } from '@/components/ui/input'
 import { Field } from '@/components/ui/label'
 import { LoadingState } from '@/components/ui/states'
 import { errorMessage } from '@/lib/api'
-import { safeNext, useAuth, useForgotPassword, useLogin, usePublicConfig, useRegister, useResetPassword, useVerifyEmail } from '@/lib/auth'
+import {
+  isEmailNotVerified,
+  safeNext,
+  useAuth,
+  useForgotPassword,
+  useLogin,
+  usePublicConfig,
+  useRegister,
+  useResendVerificationForLogin,
+  useResetPassword,
+  useVerifyEmail,
+} from '@/lib/auth'
 
 export const MIN_PASSWORD = 8
 
@@ -32,6 +43,25 @@ export function AuthShell({ title, description, children, footer }: { title: str
         <Link to="/privacy" className="hover:underline">Privacy</Link>
         <Link to="/terms" className="hover:underline">Terms</Link>
       </nav>
+    </div>
+  )
+}
+
+/** "Send the link again" for an account that has not confirmed its email (needs the email and password). */
+function ResendConfirmation({ email, password }: { email: string; password: string }) {
+  const resend = useResendVerificationForLogin()
+  return (
+    <div className="grid gap-2">
+      {resend.isSuccess ? (
+        <p role="status" className="rounded-md bg-emerald-500/10 p-2 text-sm text-emerald-700 dark:text-emerald-300">
+          {resend.data.sent ? 'A new confirmation link is on its way. Check your inbox and spam folder.' : 'Your email is already confirmed. Sign in again.'}
+        </p>
+      ) : (
+        <Button type="button" variant="outline" loading={resend.isPending} onClick={() => resend.mutate({ email, password })}>
+          Resend confirmation email
+        </Button>
+      )}
+      {resend.error ? <FormError error={resend.error} /> : null}
     </div>
   )
 }
@@ -66,6 +96,7 @@ export function LoginPage() {
           <Input id="login-password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
         </Field>
         <FormError error={login.error} />
+        {isEmailNotVerified(login.error) && <ResendConfirmation email={email} password={password} />}
         <Button type="submit" loading={login.isPending}>Sign in</Button>
         <Link to="/forgot-password" className="text-center text-sm text-muted-foreground hover:underline">Forgot your password?</Link>
       </form>
@@ -93,9 +124,25 @@ export function RegisterPage() {
     if (password.length < MIN_PASSWORD) return setLocalError(`Use at least ${MIN_PASSWORD} characters for your password.`)
     if (password !== confirm) return setLocalError('The two passwords do not match.')
     if (!accept) return setLocalError('Please accept the terms and privacy policy.')
-    register.mutate({ email, password, accept_terms: accept }, { onSuccess: () => navigate('/profile?welcome=1', { replace: true }) })
+    register.mutate({ email, password, accept_terms: accept }, {
+      onSuccess: (r) => {
+        if (!r.verification_required) navigate('/profile?welcome=1', { replace: true })
+      },
+    })
   }
   const closed = config.data && !config.data.allow_signups
+  if (register.data?.verification_required) {
+    return (
+      <AuthShell title="Check your email" footer={<>Already confirmed? <Link className="font-medium text-foreground underline" to="/login">Sign in</Link></>}>
+        <div className="flex flex-col items-center gap-2 text-center">
+          <MailCheck className="size-8 text-primary" />
+          <p>We sent a confirmation link to <strong>{register.data.user.email}</strong>.</p>
+          <p className="text-sm text-muted-foreground">Open it to activate your account. You can sign in after that. Check your spam folder too.</p>
+        </div>
+        <ResendConfirmation email={email} password={password} />
+      </AuthShell>
+    )
+  }
   return (
     <AuthShell
       title="Create your account"
@@ -198,14 +245,14 @@ export function VerifyEmailPage() {
         <div className="flex flex-col items-center gap-3 text-center">
           <CheckCircle2 className="size-8 text-emerald-600" />
           <CardTitle>Your email is confirmed</CardTitle>
-          <p className="text-sm text-muted-foreground">AI writing help is now unlocked.</p>
-          <Button asChild><Link to="/">Go to ApplyFlow</Link></Button>
+          <p className="text-sm text-muted-foreground">Your account is active and you are signed in.</p>
+          <Button asChild><Link to="/profile?welcome=1">Go to ApplyFlow</Link></Button>
         </div>
       ) : (
         <>
           <FormError error={verify.error} />
-          <p className="text-sm text-muted-foreground">Sign in and use “Resend email” on the banner to get a new link.</p>
-          <Button asChild variant="outline"><Link to="/">Back to ApplyFlow</Link></Button>
+          <p className="text-sm text-muted-foreground">Go to the sign-in page, enter your email and password, and use “Resend confirmation email” to get a new link.</p>
+          <Button asChild variant="outline"><Link to="/login">Go to sign in</Link></Button>
         </>
       )}
     </AuthShell>

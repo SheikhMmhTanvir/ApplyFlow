@@ -62,6 +62,43 @@ describe('auth pages', () => {
     await vi.waitFor(() => expect(calls.find((c) => c.url.pathname.endsWith('/auth/register'))?.body).toEqual({ email: 'new@example.com', password: 'long enough pass', accept_terms: true }))
   })
 
+  it('offers to resend the confirmation email when the account is not confirmed', async () => {
+    const { calls } = mockApi({
+      ...baseRoutes,
+      '/auth/me': signedOut,
+      'POST /auth/login': () =>
+        new Response(JSON.stringify({ error: { code: 'email_not_verified', message: 'Confirm your email first.' } }), { status: 403 }),
+      'POST /auth/login/resend-verification': { sent: true },
+    })
+    renderWithProviders(<App />, { route: '/login' })
+    await userEvent.type(await screen.findByLabelText('Email'), 'new@example.com')
+    await userEvent.type(screen.getByLabelText('Password'), 'correct horse battery')
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Confirm your email first.')
+    await userEvent.click(screen.getByRole('button', { name: 'Resend confirmation email' }))
+    expect(await screen.findByText(/new confirmation link is on its way/)).toBeInTheDocument()
+    expect(calls.find((c) => c.url.pathname.endsWith('/auth/login/resend-verification'))?.body).toEqual({ email: 'new@example.com', password: 'correct horse battery' })
+  })
+
+  it('asks a new user to check their inbox instead of signing them in', async () => {
+    mockApi({ ...baseRoutes, '/auth/me': signedOut, 'POST /auth/register': { user: { ...adminUser, email: 'new@example.com', is_admin: false }, verification_required: true } })
+    renderWithProviders(<App />, { route: '/register' })
+    await userEvent.type(await screen.findByLabelText('Email'), 'new@example.com')
+    await userEvent.type(screen.getByLabelText('Password'), 'long enough pass')
+    await userEvent.type(screen.getByLabelText('Repeat password'), 'long enough pass')
+    await userEvent.click(screen.getByRole('checkbox'))
+    await userEvent.click(screen.getByRole('button', { name: 'Create account' }))
+    expect(await screen.findByRole('heading', { name: 'Check your email' })).toBeInTheDocument()
+    expect(screen.getByText('new@example.com')).toBeInTheDocument()
+  })
+
+  it('confirms the email from the link and signs the user in', async () => {
+    mockApi({ ...baseRoutes, '/auth/me': signedOut, 'POST /auth/verify-email': { user: { ...adminUser, email_verified: true } } })
+    renderWithProviders(<App />, { route: '/verify-email?token=abc' })
+    expect(await screen.findByText('Your email is confirmed')).toBeInTheDocument()
+    expect(screen.getByText(/you are signed in/)).toBeInTheDocument()
+  })
+
   it('shows the privacy policy without signing in', async () => {
     mockApi({ ...baseRoutes, '/auth/me': signedOut })
     renderWithProviders(<App />, { route: '/privacy' })
