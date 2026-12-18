@@ -3,6 +3,7 @@ import {
   Bell,
   Bot,
   BriefcaseBusiness,
+  Building2,
   FileText,
   Gauge,
   KanbanSquare,
@@ -34,6 +35,7 @@ import { cn } from '@/lib/utils'
 export const NAV = [
   { to: '/', label: 'Dashboard', icon: Gauge },
   { to: '/jobs', label: 'Job Discovery', icon: BriefcaseBusiness },
+  { to: '/companies', label: 'Company Directory', icon: Building2 },
   { to: '/matches', label: 'Job Matches', icon: Target },
   { to: '/applications', label: 'Application Tracker', icon: KanbanSquare },
   { to: '/resumes', label: 'Resume Manager', icon: FileText },
