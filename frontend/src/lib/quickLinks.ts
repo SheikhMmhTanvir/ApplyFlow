@@ -16,12 +16,20 @@ export interface QuickLinkGroup {
 
 const DEFAULT_QUERY = 'software engineer'
 
+/** Bdjobs moved its search to bdjobs.com/h/jobs; category 8 is IT/Telecommunication. */
+const BDJOBS_IT = 'https://bdjobs.com/h/jobs?fcatId=8'
+
+export function bdjobsItSearch(query: string): string {
+  const q = query.trim()
+  return q ? `${BDJOBS_IT}&txtsearch=${encodeURIComponent(q)}` : BDJOBS_IT
+}
+
 /** General IT job searches across every industry in Bangladesh. */
 export function quickLinks(query: string): QuickLink[] {
   const q = query.trim() || DEFAULT_QUERY
   const enc = encodeURIComponent(q)
   return [
-    { name: 'Bdjobs', url: `https://jobs.bdjobs.com/jobsearch.asp?txtsearch=${enc}`, note: 'Largest Bangladesh job board' },
+    { name: 'Bdjobs', url: bdjobsItSearch(query), note: 'IT/Telecommunication jobs on the largest Bangladesh job board' },
     { name: 'Skill.jobs', url: `https://skill.jobs/browse-jobs?search=${enc}`, note: 'Bangladesh IT and engineering jobs' },
     {
       name: 'LinkedIn',
@@ -45,7 +53,7 @@ export function bankQuickLinks(query: string): QuickLink[] {
     },
     {
       name: 'Bank IT on Bdjobs',
-      url: `https://jobs.bdjobs.com/jobsearch.asp?txtsearch=${bankSearch}`,
+      url: bdjobsItSearch('bank'),
       note: 'Private banks (BRAC, EBL, City, DBBL and others) post most IT jobs on Bdjobs',
     },
     {
