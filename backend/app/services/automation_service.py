@@ -11,7 +11,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.automation.browser_assistant import run_autofill
 from app.core.config import get_settings
-from app.core.exceptions import ConflictError, PermissionDeniedError
+from app.core.exceptions import AppError, ConflictError, PermissionDeniedError
 from app.core.logging import get_logger
 from app.database.session import SessionLocal
 from app.models import Application, ApplicationDocument, Job, JobMatch
@@ -223,7 +223,10 @@ async def execute_pipeline(
         error = ""
     except Exception as exc:  # noqa: BLE001
         logger.exception("Automation pipeline failed")
-        status, error = AutomationStatus.FAILED, f"{type(exc).__name__}: {str(exc)[:300]}"
+        status = AutomationStatus.FAILED
+        # Known app errors carry a message meant for users; anything else (database errors,
+        # bugs) is logged above and shown as a plain sentence instead of internals.
+        error = exc.message if isinstance(exc, AppError) else apps.GENERIC_RUN_ERROR
         log.append({"msg": "Pipeline failed", "error": error})
 
     def _finish() -> None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -424,6 +425,19 @@ def start_automation_run(
     return run
 
 
+GENERIC_RUN_ERROR = "Something went wrong on our side. Please try again in a few minutes."
+_TECHNICAL = re.compile(r"psycopg|sqlalchemy|\[SQL:|Traceback|^\w*(Error|Exception)\b\s*:", re.IGNORECASE)
+
+
+def user_facing_error(message: str) -> str:
+    """Hide internal errors (database, stack traces, exception class names) from users.
+
+    The full text stays in the server logs; users see a plain sentence instead."""
+    if not message:
+        return message
+    return GENERIC_RUN_ERROR if _TECHNICAL.search(message) else message
+
+
 def finish_automation_run(
     db: Session,
     run: AutomationRun,
@@ -448,7 +462,7 @@ def finish_automation_run(
             db,
             NotificationKind.AUTOMATION_FAILED,
             f"Automation failed: {run.kind.value}",
-            error[:500],
+            user_facing_error(error)[:500],
             link="/automation",
             dedupe_key=f"autofail:{run.id}",
             profile_id=run.profile_id,

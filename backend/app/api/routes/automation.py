@@ -13,7 +13,7 @@ from app.core.exceptions import NotFoundError
 from app.models import AutomationRun
 from app.models.enums import AutomationKind, AutomationStatus
 from app.schemas.application import AutomationRunOut, ExecuteRequest
-from app.services.application_service import finish_automation_run, start_automation_run
+from app.services.application_service import finish_automation_run, start_automation_run, user_facing_error
 from app.services.automation_service import execute_pipeline
 from app.services.job_discovery import sync_sources
 from app.services.job_matching import match_jobs
@@ -22,11 +22,19 @@ router = APIRouter(prefix="/automation", tags=["automation"])
 
 
 @router.get("/runs", response_model=list[AutomationRunOut])
-def list_runs(db: DbSession, limit: int = Query(50, ge=1, le=200), kind: AutomationKind | None = None) -> list[AutomationRunOut]:
+def list_runs(
+    db: DbSession, user: CurrentUser, limit: int = Query(50, ge=1, le=200), kind: AutomationKind | None = None
+) -> list[AutomationRunOut]:
     stmt = select(AutomationRun).order_by(AutomationRun.started_at.desc()).limit(limit)
     if kind:
         stmt = stmt.where(AutomationRun.kind == kind)
-    return [AutomationRunOut.model_validate(r) for r in db.scalars(stmt).all()]
+    runs = [AutomationRunOut.model_validate(r) for r in db.scalars(stmt).all()]
+    if not user.is_admin:
+        # Older runs stored raw exception text; users only get a plain sentence.
+        for r in runs:
+            r.error_message = user_facing_error(r.error_message)
+            r.log = [{**e, "error": user_facing_error(str(e["error"]))} if e.get("error") else e for e in r.log]
+    return runs
 
 
 @router.get("/runs/{run_id}/evidence")

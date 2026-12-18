@@ -56,3 +56,57 @@ def test_discover_and_match_endpoints(client) -> None:  # type: ignore[no-untype
     assert m["matched"] == 16
     kinds = [r["kind"] for r in client.get("/api/v1/automation/runs").json()]
     assert kinds[:2] == ["match", "discover"]
+
+
+RAW_DB_ERROR = (
+    "IntegrityError: (psycopg.errors.UniqueViolation) duplicate key value violates unique constraint "
+    '"uq_job_matches_job_id_profile_id" [SQL: INSERT INTO job_matches ...'
+)
+
+
+def test_users_never_see_internal_errors(client, synced, make_user, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """A failed run shows a plain sentence to users; database errors stay in the server log."""
+    from app.services import automation_service
+    from app.services.application_service import GENERIC_RUN_ERROR
+
+    alice = make_user("alice@example.com")
+
+    def boom(*_a, **_k):  # type: ignore[no-untyped-def]
+        raise RuntimeError(RAW_DB_ERROR)
+
+    monkeypatch.setattr(automation_service, "match_jobs", boom)
+    r = alice.post("/api/v1/automation/execute", json={"level": 1})
+    assert r.status_code == 200 and r.json()["status"] == "failed"
+    run = alice.get("/api/v1/automation/runs").json()[0]
+    assert run["error_message"] == GENERIC_RUN_ERROR
+    assert "psycopg" not in str(run) and "SQL" not in str(run)
+    notes = alice.get("/api/v1/notifications").json()
+    assert "psycopg" not in str(notes)
+
+
+def test_old_raw_errors_are_hidden_from_users_but_not_admins(client, make_user, db) -> None:  # type: ignore[no-untyped-def]
+    from sqlalchemy import select
+
+    from app.models import AutomationRun, CandidateProfile, User
+    from app.models.enums import AutomationKind, AutomationStatus
+    from app.services.application_service import GENERIC_RUN_ERROR
+
+    alice = make_user("alice@example.com")
+    for email in ("alice@example.com", "owner@example.com"):
+        pid = db.scalars(select(CandidateProfile.id).join(User, User.id == CandidateProfile.user_id).where(User.email == email)).one()
+        db.add(
+            AutomationRun(
+                profile_id=pid,
+                kind=AutomationKind.EXECUTE,
+                status=AutomationStatus.FAILED,
+                trigger="manual",
+                error_message=RAW_DB_ERROR,
+                log=[{"msg": "Pipeline failed", "error": RAW_DB_ERROR}, {"msg": "Pipeline started"}],
+            )
+        )
+    db.commit()
+    user_run = alice.get("/api/v1/automation/runs").json()[0]
+    assert user_run["error_message"] == GENERIC_RUN_ERROR
+    assert user_run["log"][0]["error"] == GENERIC_RUN_ERROR and user_run["log"][1] == {"msg": "Pipeline started"}
+    admin_run = client.get("/api/v1/automation/runs").json()[0]  # first account is admin outside production
+    assert "psycopg" in admin_run["error_message"]

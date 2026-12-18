@@ -195,13 +195,13 @@ export default function AutomationPage() {
                   <button type="button" className="grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1 text-left sm:flex" onClick={() => setExpanded(expanded === r.id ? null : r.id)} aria-expanded={expanded === r.id}>
                     <Badge className="w-fit shrink-0">{label(r.kind)}</Badge>
                     <span className={`shrink-0 ${r.status === 'success' ? 'text-emerald-600 dark:text-emerald-400' : r.status === 'failed' ? 'text-destructive' : 'text-amber-600'}`}>{label(r.status)}</span>
-                    {r.error_message && <span className="col-span-2 min-w-0 truncate text-muted-foreground sm:flex-1">{r.error_message}</span>}
+                    {isAdmin && r.error_message && <span className="col-span-2 min-w-0 truncate text-muted-foreground sm:flex-1">{r.error_message}</span>}
                     <span className="col-span-2 text-xs text-muted-foreground sm:ml-auto sm:shrink-0">{formatDate(r.started_at, true)}</span>
                   </button>
                   {expanded === r.id && (
                     <div className="mt-2 grid gap-2 rounded-md bg-muted p-3 text-xs">
                       {r.error_message && <p className="whitespace-pre-wrap break-words text-destructive">{r.error_message}</p>}
-                      {r.log.map((entry, i) => <p key={i} className="break-words">{String(entry.msg)}{entry.error ? `: ${String(entry.error)}` : ''}</p>)}
+                      {r.log.map((entry, i) => <p key={i} className="break-words">{String(entry.msg)}{entry.error && entry.error !== r.error_message ? `: ${String(entry.error)}` : ''}</p>)}
                       {r.evidence_path && <a className="text-primary hover:underline" href={`${API_BASE}/automation/runs/${r.id}/evidence`} target="_blank" rel="noreferrer">View evidence screenshot</a>}
                     </div>
                   )}
