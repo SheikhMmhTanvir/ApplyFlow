@@ -161,3 +161,48 @@ def test_overlapping_match_runs_do_not_fail(client, profile, synced) -> None:  #
         rows = s.scalars(select(JobMatch).where(JobMatch.profile_id == pid, JobMatch.job_id == job_id)).all()
         assert len(rows) == 1
         assert rows[0].overall_score != 1  # B re-scored the row A created
+
+
+def test_concurrent_new_skill_does_not_fail(client) -> None:  # type: ignore[no-untyped-def]
+    """Two syncs adding the same new skill at once (seen live as a UniqueViolation on
+    ix_skills_normalized_name) must both succeed with one skill row."""
+    import threading
+    import time
+
+    from sqlalchemy import select
+
+    from app.database.session import SessionLocal
+    from app.models import Skill
+    from tests.conftest import TEST_DATABASE_URL
+
+    if not TEST_DATABASE_URL.startswith("postgresql"):
+        pytest.skip("row-level concurrency needs PostgreSQL (set TEST_DATABASE_URL)")
+
+    from app.services.skill_service import get_or_create_skills
+
+    a = SessionLocal()
+    a.add(Skill(name="Zzzlang", normalized_name="zzzlang", category="other"))
+    a.flush()
+
+    errors: list[BaseException] = []
+    got: list[str] = []
+
+    def run_b() -> None:
+        try:
+            with SessionLocal() as b:
+                skills = get_or_create_skills(b, ["Zzzlang", "Python"])
+                got.extend(s.normalized_name for s in skills)
+                b.commit()
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    t = threading.Thread(target=run_b)
+    t.start()
+    time.sleep(1.0)
+    a.commit()
+    a.close()
+    t.join(timeout=60)
+    assert errors == []
+    assert got == ["zzzlang", "python"]
+    with SessionLocal() as s:
+        assert len(s.scalars(select(Skill).where(Skill.normalized_name == "zzzlang")).all()) == 1

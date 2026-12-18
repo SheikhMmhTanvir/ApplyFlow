@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import Skill
@@ -26,9 +27,23 @@ def get_or_create_skills(db: Session, names: Iterable[str]) -> list[Skill]:
     for norm, display in canonical.items():
         skill = existing.get(norm)
         if skill is None:
-            skill = Skill(name=display, normalized_name=norm, category=skill_category(display))
-            db.add(skill)
+            skill = _insert_skill(db, display, norm)
             existing[norm] = skill
         result.append(skill)
     db.flush()
     return result
+
+
+def _insert_skill(db: Session, display: str, norm: str) -> Skill:
+    """Insert one new skill. Two job syncs can add the same new skill at the same moment;
+    the loser of that race reuses the row the other one committed instead of failing."""
+    skill = Skill(name=display, normalized_name=norm, category=skill_category(display))
+    try:
+        with db.begin_nested():
+            db.add(skill)
+    except IntegrityError:
+        found = db.scalars(select(Skill).where(Skill.normalized_name == norm)).first()
+        if found is None:
+            raise
+        return found
+    return skill
