@@ -198,7 +198,8 @@ export default function AutomationPage() {
                   </button>
                   {expanded === r.id && (
                     <div className="mt-2 grid gap-2 rounded-md bg-muted p-3 text-xs">
-                      {r.log.map((entry, i) => <p key={i}>{String(entry.msg)}</p>)}
+                      {r.error_message && <p className="whitespace-pre-wrap break-words text-destructive">{r.error_message}</p>}
+                      {r.log.map((entry, i) => <p key={i} className="break-words">{String(entry.msg)}{entry.error ? `: ${String(entry.error)}` : ''}</p>)}
                       {r.evidence_path && <a className="text-primary hover:underline" href={`${API_BASE}/automation/runs/${r.id}/evidence`} target="_blank" rel="noreferrer">View evidence screenshot</a>}
                     </div>
                   )}
