@@ -116,9 +116,7 @@ def send_email(to: str, subject: str, text: str, transport: httpx.BaseTransport 
         return False
 
 
-def _send_via_gmail_script(
-    secret: str, sender: str, to: str, subject: str, text: str, transport: httpx.BaseTransport | None
-) -> bool:
+def _send_via_gmail_script(secret: str, sender: str, to: str, subject: str, text: str, transport: httpx.BaseTransport | None) -> bool:
     """POST to the Apps Script web app. Google answers with a 302 to the script's output, so follow it."""
     s = get_settings()
     name, _address = _split_sender(sender) if sender else ("", "")
