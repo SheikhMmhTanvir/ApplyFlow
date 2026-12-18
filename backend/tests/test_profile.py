@@ -61,3 +61,39 @@ def test_completeness_starts_at_zero_and_counts_real_entries(client: TestClient)
     # blank list entries don't count
     p = client.put("/api/v1/profile", json={"projects": [{"name": "  "}]}).json()
     assert p["completeness"] == 18
+
+
+def test_applying_a_resume_rescores_in_the_background(synced, make_user) -> None:  # type: ignore[no-untyped-def]
+    # Regression: "Apply resume to profile" re-scored the whole catalog inside the request,
+    # which on the live site ran past the proxy timeout and the button spun forever.
+    from tests.conftest import RESUME_TEXT, make_pdf
+
+    carol = make_user("carol-resume@example.com")
+    r = carol.post("/api/v1/resumes/upload", files={"file": ("cv.pdf", make_pdf(RESUME_TEXT), "application/pdf")}, data={"label": ""})
+    assert r.status_code == 201, r.text
+    result = carol.post(f"/api/v1/resumes/{r.json()['id']}/apply-to-profile", json={"overwrite": True}).json()
+    assert result["rescoring"] is True and result["added_skills"]
+    jobs = carol.get("/api/v1/jobs", params={"page_size": 100}).json()["items"]
+    assert jobs and all(j["match"] is not None for j in jobs)  # the background task ran after the response
+
+
+def test_background_rescore_runs_once_more_for_a_change_made_meanwhile(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import uuid
+
+    from app.services import job_matching, rescore
+
+    pid = uuid.uuid4()
+    calls: list[int] = []
+
+    def fake_match_jobs(db, **kwargs):  # type: ignore[no-untyped-def]
+        calls.append(1)
+        if len(calls) == 1:
+            rescore.rescore_profile(pid)  # a second save arrives while the first run is busy
+            assert len(calls) == 1  # ...it does not start a parallel run
+        return 0
+
+    monkeypatch.setattr(job_matching, "match_jobs", fake_match_jobs)
+    rescore.mark_pending(pid)
+    assert rescore.is_rescoring(pid)
+    rescore.rescore_profile(pid)
+    assert len(calls) == 2 and not rescore.is_rescoring(pid)

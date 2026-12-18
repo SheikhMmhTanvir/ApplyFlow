@@ -98,7 +98,7 @@ export const useDeleteResume = () =>
 export const useApplyResume = () =>
   useAppMutation(
     ({ id, overwrite }: { id: string; overwrite: boolean }) =>
-      api.post<{ updated_fields: string[]; added_skills: string[] }>(`/resumes/${id}/apply-to-profile`, { overwrite }),
+      api.post<{ updated_fields: string[]; added_skills: string[]; rescoring?: boolean }>(`/resumes/${id}/apply-to-profile`, { overwrite }),
     {
       invalidate: [keys.profile, ['matches'], ['jobs'], ['job'], ['analytics']],
       success: (r) => `Profile updated (${r.updated_fields.length} fields, ${r.added_skills.length} new skills)`,

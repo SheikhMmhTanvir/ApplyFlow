@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import uuid
+from typing import Any
 
-from fastapi import APIRouter, File, Form, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, File, Form, UploadFile, status
 from fastapi.responses import Response
 
 from app.api.dependencies import DbSession
@@ -63,12 +64,12 @@ def update_resume(resume_id: uuid.UUID, payload: ResumeUpdate, db: DbSession) ->
 
 
 @router.post("/{resume_id}/apply-to-profile")
-def apply_to_profile(resume_id: uuid.UUID, payload: ApplyToProfileRequest, db: DbSession) -> dict[str, list[str]]:
+def apply_to_profile(resume_id: uuid.UUID, payload: ApplyToProfileRequest, db: DbSession, background: BackgroundTasks) -> dict[str, Any]:
     from app.api.routes.profile import rescore_if_ready
     from app.services.profile_service import get_profile
 
-    result = svc.apply_resume_to_profile(db, svc.get_resume(db, resume_id), overwrite=payload.overwrite)
-    rescore_if_ready(db, get_profile(db))
+    result: dict[str, Any] = svc.apply_resume_to_profile(db, svc.get_resume(db, resume_id), overwrite=payload.overwrite)
+    result["rescoring"] = rescore_if_ready(db, get_profile(db), background)
     return result
 
 
