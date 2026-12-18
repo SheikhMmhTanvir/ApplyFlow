@@ -90,12 +90,12 @@ export default function JobsPage() {
   const [searchName, setSearchName] = useState('')
   const query = useMemo(() => ({ ...filtersToQuery(filters), page, page_size: 20 }), [filters, page])
   const jobs = useJobs(query)
-  const sources = useSources()
   const saved = useSavedSearches()
   const saveSearch = useCreateSavedSearch()
   const deleteSearch = useDeleteSavedSearch()
   const sync = useSyncJobs()
   const { isAdmin } = useAuth()
+  const sources = useSources(isAdmin)
 
   const update = (patch: Partial<Filters>) => {
     setFilters((f) => ({ ...f, ...patch }))
@@ -186,7 +186,7 @@ export default function JobsPage() {
               <Field label="Deadline before" htmlFor="f-deadline">
                 <Input id="f-deadline" type="date" value={filters.deadline_before} onChange={(e) => update({ deadline_before: e.target.value })} />
               </Field>
-              <Field label="Source" htmlFor="f-source">
+              {isAdmin && <Field label="Source" htmlFor="f-source">
                 <Select id="f-source" value={filters.source_id} onChange={(e) => update({ source_id: e.target.value })}>
                   <option value="">All sources</option>
                   {sources.data?.map((s) => (
@@ -195,7 +195,7 @@ export default function JobsPage() {
                     </option>
                   ))}
                 </Select>
-              </Field>
+              </Field>}
               <Button
                 variant="ghost"
                 onClick={() => {

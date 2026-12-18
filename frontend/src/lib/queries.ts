@@ -133,7 +133,8 @@ export const useCreateSavedSearch = () =>
 export const useDeleteSavedSearch = () =>
   useAppMutation((id: string) => api.del<void>(`/jobs/saved-searches/${id}`), { invalidate: [keys.savedSearches], success: 'Search deleted' })
 
-export const useSources = () => useQuery({ queryKey: keys.sources, queryFn: () => api.get<Source[]>('/jobs/sources') })
+/** The source list is admin-only on the API; pass `enabled = isAdmin` so regular users never request it. */
+export const useSources = (enabled = true) => useQuery({ queryKey: keys.sources, queryFn: () => api.get<Source[]>('/jobs/sources'), enabled })
 export const useSourceCatalog = () => useQuery({ queryKey: keys.catalog, queryFn: () => api.get<SourceCatalog>('/jobs/sources/catalog') })
 export const useSyncRuns = (enabled = true) =>
   useQuery({ queryKey: keys.syncRuns, queryFn: () => api.get<SyncRun[]>('/jobs/sources/runs', { limit: 30 }), enabled })
@@ -235,7 +236,7 @@ export const useProcessReminders = () =>
 
 // ----------------------------------------------------------------------- analytics
 export const useSummary = () => useQuery({ queryKey: keys.summary, queryFn: () => api.get<AnalyticsSummary>('/analytics/summary') })
-export const useSourceStats = () => useQuery({ queryKey: keys.sourceStats, queryFn: () => api.get<SourceStat[]>('/analytics/sources') })
+export const useSourceStats = (enabled = true) => useQuery({ queryKey: keys.sourceStats, queryFn: () => api.get<SourceStat[]>('/analytics/sources'), enabled })
 export const useActivity = (weeks = 12) => useQuery({ queryKey: keys.activity(weeks), queryFn: () => api.get<WeekActivity[]>('/analytics/activity', { weeks }) })
 
 // ------------------------------------------------------------------------ settings

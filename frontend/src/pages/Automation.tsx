@@ -81,10 +81,10 @@ export default function AutomationPage() {
   const settings = useSettings()
   const updateSettings = useUpdateSettings()
   const run = useRunAutomation()
-  const sources = useSources()
   const updateSource = useUpdateSource()
   const sync = useSyncJobs()
   const { isAdmin } = useAuth()
+  const sources = useSources(isAdmin)
   const syncRuns = useSyncRuns(isAdmin)
   const runs = useAutomationRuns()
   const [adding, setAdding] = useState(false)
@@ -125,7 +125,7 @@ export default function AutomationPage() {
         </CardContent>
       </Card>
 
-      <Card>
+      {isAdmin && <Card>
         <CardHeader className="flex-row items-center justify-between">
           <div>
             <CardTitle>Job sources</CardTitle>
@@ -160,7 +160,7 @@ export default function AutomationPage() {
             </Table>
           )}
         </CardContent>
-      </Card>
+      </Card>}
 
       {isAdmin && <Card>
         <CardHeader><CardTitle>Synchronization log</CardTitle></CardHeader>
@@ -208,7 +208,7 @@ export default function AutomationPage() {
           )}
         </CardContent>
       </Card>
-      <AddSourceDialog open={adding} onOpenChange={setAdding} />
+      {isAdmin && <AddSourceDialog open={adding} onOpenChange={setAdding} />}
     </div>
   )
 }

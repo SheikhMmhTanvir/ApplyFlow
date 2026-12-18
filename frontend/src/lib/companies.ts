@@ -70,8 +70,8 @@ export const COMPANIES: Company[] = [
   { name: 'Monstarlab Bangladesh', category: 'software', website: 'https://monstar-lab.com', note: 'Global digital consultancy with a Dhaka office' },
 
   // Startups and product companies
-  { name: 'bKash', category: 'product', website: 'https://www.bkash.com', careers: 'https://www.bkash.com/en/career', note: 'Mobile financial service; posts tech jobs on LinkedIn' },
-  { name: 'Nagad', category: 'product', website: 'https://nagad.com.bd', note: 'Mobile financial service' },
+  { name: 'bKash', category: 'product', website: 'https://www.bkash.com', careers: 'https://www.bkash.com/en/career', note: 'Mobile financial service (MFS); posts tech jobs on LinkedIn' },
+  { name: 'Nagad', category: 'product', website: 'https://nagad.com.bd', note: 'Mobile financial service (MFS); posts jobs on LinkedIn and Bdjobs' },
   { name: 'Pathao', category: 'product', website: 'https://pathao.com', careers: 'https://career.pathao.com', note: 'Ride sharing, delivery and fintech' },
   { name: 'Chaldal', category: 'product', website: 'https://chaldal.com', careers: 'https://chaldal.tech', note: 'Online grocery; separate engineering and careers site' },
   { name: 'ShopUp', category: 'product', website: 'https://www.shopup.org', careers: 'https://www.shopup.org/job-postings', note: 'B2B commerce platform' },
@@ -83,6 +83,14 @@ export const COMPANIES: Company[] = [
   { name: '10 Minute School', category: 'product', website: 'https://10minuteschool.com', note: 'Edtech platform' },
   { name: 'Shikho', category: 'product', website: 'https://shikho.com', note: 'Edtech platform' },
   { name: 'iFarmer', category: 'product', website: 'https://ifarmer.asia', note: 'Agritech and farm finance' },
+  { name: 'Upay', category: 'product', website: 'https://www.upaybd.com', note: 'Mobile financial service (UCB group)' },
+  { name: 'shurjoPay', category: 'product', website: 'https://shurjopay.com.bd', note: 'Payment gateway' },
+  { name: 'RedX', category: 'product', website: 'https://redx.com.bd', note: 'Logistics and delivery platform (ShopUp group)' },
+  { name: 'Paperfly', category: 'product', website: 'https://paperfly.com.bd', note: 'E-commerce logistics' },
+  { name: 'Truck Lagbe', category: 'product', website: 'https://trucklagbe.com', note: 'Truck booking and logistics app' },
+  { name: 'Bongo', category: 'product', website: 'https://bongobd.com', note: 'Video streaming platform' },
+  { name: 'Arogga', category: 'product', website: 'https://www.arogga.com', note: 'Online pharmacy and health-tech' },
+  { name: 'Praava Health', category: 'product', website: 'https://praavahealth.com', note: 'Healthcare provider with its own digital platform' },
   { name: 'Sheba Platform', category: 'product', website: 'https://www.sheba.xyz', note: 'Service marketplace and SME software' },
 
   // Telecom, ISP and IT services
