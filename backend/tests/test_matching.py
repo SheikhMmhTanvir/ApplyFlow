@@ -110,3 +110,54 @@ def test_settings_weights_update_rescores(client, profile, synced) -> None:  # t
     items = client.get("/api/v1/matches", params={"page_size": 100}).json()["items"]
     assert all(x["overall_score"] == pytest.approx(x["skill_score"], abs=0.11) for x in items)
     assert client.patch("/api/v1/settings", json={"match_weights": {"bogus": 1}}).status_code == 422
+
+
+def test_overlapping_match_runs_do_not_fail(client, profile, synced) -> None:  # type: ignore[no-untyped-def]
+    """Match and "Run pipeline" can score one user at the same time (seen live as an
+    IntegrityError on job_matches). The second run must reuse the row, not crash."""
+    import threading
+    import time
+
+    from sqlalchemy import delete, select
+
+    from app.database.session import SessionLocal
+    from app.models import CandidateProfile, Job, JobMatch
+    from tests.conftest import TEST_DATABASE_URL
+
+    if not TEST_DATABASE_URL.startswith("postgresql"):
+        pytest.skip("row-level concurrency needs PostgreSQL (set TEST_DATABASE_URL)")
+
+    from app.services.job_matching import match_jobs
+
+    with SessionLocal() as s:
+        pid = s.scalars(select(CandidateProfile.id)).first()
+        job_id = s.scalars(select(Job.id).where(Job.is_active.is_(True), Job.duplicate_of_id.is_(None))).first()
+        s.execute(delete(JobMatch).where(JobMatch.profile_id == pid))
+        s.commit()
+
+    # Run A has inserted the row but not committed yet, like a Match run still in progress.
+    a = SessionLocal()
+    a.add(JobMatch(job_id=job_id, profile_id=pid, overall_score=1, skill_score=1, title_score=1, location_score=1, experience_score=1))
+    a.flush()
+
+    errors: list[BaseException] = []
+
+    def run_b() -> None:
+        try:
+            with SessionLocal() as b:
+                match_jobs(b, profile_id=pid)
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    t = threading.Thread(target=run_b)
+    t.start()
+    time.sleep(1.0)  # B is now waiting on A's uncommitted row
+    a.commit()
+    a.close()
+    t.join(timeout=60)
+    assert not t.is_alive()
+    assert errors == []
+    with SessionLocal() as s:
+        rows = s.scalars(select(JobMatch).where(JobMatch.profile_id == pid, JobMatch.job_id == job_id)).all()
+        assert len(rows) == 1
+        assert rows[0].overall_score != 1  # B re-scored the row A created

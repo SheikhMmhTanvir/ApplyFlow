@@ -11,7 +11,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.automation.browser_assistant import run_autofill
 from app.core.config import get_settings
-from app.core.exceptions import PermissionDeniedError
+from app.core.exceptions import ConflictError, PermissionDeniedError
 from app.core.logging import get_logger
 from app.database.session import SessionLocal
 from app.models import Application, ApplicationDocument, Job, JobMatch
@@ -186,7 +186,10 @@ async def execute_pipeline(
                 )
                 saved = []
                 for job_id in rows:
-                    app = apps.create_application(db, job_id, source="automation")
+                    try:
+                        app = apps.create_application(db, job_id, source="automation")
+                    except ConflictError:
+                        continue  # saved meanwhile (another run, or by hand): nothing to do
                     saved.append(app.id)
                 log.append({"msg": f"Saved {len(saved)} jobs scoring >= {threshold:g}"})
                 return saved

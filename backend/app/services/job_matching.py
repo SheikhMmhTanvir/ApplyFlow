@@ -16,6 +16,7 @@ from difflib import SequenceMatcher
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import DEFAULT_WEIGHTS
@@ -285,6 +286,38 @@ def compute_match(
     )
 
 
+def _get_or_create_match(db: Session, job_id: uuid.UUID, profile_id: uuid.UUID) -> JobMatch:
+    """Return this user's match row for a job, creating it if needed.
+
+    Two runs can score the same user at once (the Match button and "Run pipeline", or the
+    scheduled sync). Both may see no row and try to insert it; the loser gets a unique
+    violation on (job_id, profile_id). The insert runs in a savepoint so that case falls back
+    to the row the other run just committed instead of failing the whole run.
+    """
+    stmt = select(JobMatch).where(JobMatch.job_id == job_id, JobMatch.profile_id == profile_id)
+    m = db.scalars(stmt).first()
+    if m is not None:
+        return m
+    m = JobMatch(
+        job_id=job_id,
+        profile_id=profile_id,
+        overall_score=0.0,
+        skill_score=0.0,
+        title_score=0.0,
+        location_score=0.0,
+        experience_score=0.0,
+    )
+    try:
+        with db.begin_nested():
+            db.add(m)
+    except IntegrityError:
+        existing = db.scalars(stmt).first()
+        if existing is None:
+            raise
+        return existing
+    return m
+
+
 def match_job(
     db: Session,
     job: Job,
@@ -309,10 +342,7 @@ def match_job(
         description=job.description,
         weights=weights,
     )
-    m = db.scalars(select(JobMatch).where(JobMatch.job_id == job.id, JobMatch.profile_id == profile.id)).first()
-    if m is None:
-        m = JobMatch(job_id=job.id, profile_id=profile.id)
-        db.add(m)
+    m = _get_or_create_match(db, job.id, profile.id)
     m.overall_score, m.skill_score, m.title_score = r.overall, r.skill, r.title
     m.location_score, m.experience_score = r.location, r.experience
     m.weights, m.details = r.weights, r.details()
@@ -331,6 +361,9 @@ def match_jobs(db: Session, job_ids: list[uuid.UUID] | None = None, *, notify_ne
     stmt = select(Job).where(Job.is_active.is_(True), Job.duplicate_of_id.is_(None))
     if job_ids is not None:
         stmt = stmt.where(Job.id.in_(job_ids))
+    # A fixed order means two overlapping runs for one user insert match rows in the same
+    # order, so on PostgreSQL one simply waits for the other instead of deadlocking.
+    stmt = stmt.order_by(Job.id)
     count = 0
     profile_ready = bool(cand.skills or cand.preferred_titles)
     for job in db.scalars(stmt).all():
